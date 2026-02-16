@@ -11,7 +11,7 @@ const getApiBaseUrl = () => {
     
     // Production: Use environment variable or fallback
     // Set REACT_APP_API_URL in Vercel environment variables
-    return process.env.REACT_APP_API_URL || 'https://attendance-backend.onrender.com/api';
+    return process.env.REACT_APP_API_URL || 'https://attendance-system-n4w1.onrender.com/api';
 };
 
 export const API_BASE_URL = getApiBaseUrl();
