@@ -752,6 +752,25 @@ app.post('/api/faculty/login', async (req, res) => {
 // DUPLICATE REMOVED - Student login endpoint moved to line ~1016
 // ============================================================================
 
+// Root route - API information
+app.get('/', (req, res) => {
+    res.json({
+        name: 'Attendance System API',
+        version: '1.0.0',
+        status: 'running',
+        endpoints: {
+            health: '/api/health',
+            studentLogin: '/api/student/login',
+            facultyLogin: '/api/faculty/login',
+            courses: '/api/courses',
+            attendance: '/api/attendance/*',
+            beacon: '/api/beacon/otp'
+        },
+        documentation: 'https://github.com/Shanjay-M/attendance-system',
+        timestamp: new Date().toISOString()
+    });
+});
+
 // Health check endpoint for monitoring (Render, etc.)
 app.get('/api/health', async (req, res) => {
     try {
