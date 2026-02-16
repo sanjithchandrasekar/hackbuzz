@@ -1,0 +1,213 @@
+/* MarkAttendance.css */
+.attendance-container {
+    min-height: 100vh;
+    background: #0f172a;
+    color: white;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    font-family: 'Exo 2', sans-serif;
+}
+
+.back-btn-att {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    background: none;
+    border: none;
+    color: #94a3b8;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.back-btn-att:hover {
+    color: #fff;
+}
+
+.radar-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 50px;
+}
+
+.beacon-radar {
+    width: 150px;
+    height: 150px;
+    background: rgba(0, 242, 254, 0.05);
+    border-radius: 50%;
+    border: 1px solid rgba(0, 242, 254, 0.2);
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 40px auto;
+    font-size: 40px;
+}
+
+.beacon-radar.scanning::before,
+.beacon-radar.scanning::after {
+    content: '';
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    border: 2px solid #00f2fe;
+    opacity: 0;
+    animation: pulse 2s infinite ease-out;
+}
+
+.beacon-radar.scanning::after {
+    animation-delay: 0.8s;
+}
+
+@keyframes pulse {
+    0% {
+        transform: scale(1);
+        opacity: 0.8;
+    }
+
+    100% {
+        transform: scale(2.5);
+        opacity: 0;
+    }
+}
+
+.beacon-status {
+    font-size: 18px;
+    color: #94a3b8;
+    margin-bottom: 30px;
+    text-align: center;
+    min-height: 24px;
+}
+
+.connect-btn {
+    background: #00f2fe;
+    color: #0b1120;
+    border: none;
+    padding: 15px 40px;
+    border-radius: 30px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.3s;
+    box-shadow: 0 0 20px rgba(0, 242, 254, 0.2);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.connect-btn:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 30px rgba(0, 242, 254, 0.4);
+}
+
+.connect-btn:disabled {
+    background: #334155;
+    color: #94a3b8;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
+}
+
+/* OTP Section */
+.otp-section {
+    width: 100%;
+    max-width: 400px;
+    background: rgba(255, 255, 255, 0.03);
+    padding: 30px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    margin-top: 20px;
+}
+
+@keyframes slideUp {
+    from {
+        opacity: 0;
+        transform: translateY(40px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.success-banner {
+    background: rgba(34, 197, 94, 0.2);
+    border: 1px solid #22c55e;
+    color: #4ade80;
+    padding: 15px;
+    border-radius: 10px;
+    text-align: center;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-label {
+    display: block;
+    margin-bottom: 8px;
+    color: #cbd5e1;
+    font-size: 14px;
+}
+
+.subject-select,
+.otp-input {
+    width: 100%;
+    padding: 15px;
+    background: #1e293b;
+    border: 1px solid #334155;
+    color: white;
+    border-radius: 10px;
+    font-size: 16px;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.subject-select:focus,
+.otp-input:focus {
+    border-color: #00f2fe;
+}
+
+.otp-input {
+    letter-spacing: 8px;
+    text-align: center;
+    font-size: 24px;
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+}
+
+.submit-att-btn {
+    width: 100%;
+    background: linear-gradient(135deg, #00f2fe 0%, #4facfe 100%);
+    color: #fff;
+    border: none;
+    padding: 16px;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-top: 10px;
+    transition: opacity 0.2s;
+}
+
+.submit-att-btn:hover {
+    opacity: 0.9;
+}
+
+.submit-att-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+}

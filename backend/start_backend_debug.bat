@@ -1,0 +1,6 @@
+@echo off
+echo Debugging Backend Startup...
+cd backend
+echo Running node src/server.js directly...
+node src/server.js
+pause

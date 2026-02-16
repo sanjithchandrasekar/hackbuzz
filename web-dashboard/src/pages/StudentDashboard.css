@@ -1,0 +1,342 @@
+.student-dashboard {
+    background: #0a0b10;
+    min-height: 100vh;
+    font-family: 'Exo 2', sans-serif;
+    padding: 30px;
+}
+
+.student-dash-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(16, 18, 27, 0.9);
+    padding: 20px 30px;
+    border-radius: 12px;
+    margin-bottom: 30px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.profile-section {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.avatar {
+    width: 60px;
+    height: 60px;
+    background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+    color: #000;
+    border-radius: 50%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 28px;
+    font-weight: 700;
+}
+
+.profile-info h2 {
+    color: #fff;
+    font-size: 24px;
+    margin: 0;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+.roll-no {
+    color: #00f2fe;
+    font-size: 14px;
+    display: block;
+    margin-top: 4px;
+}
+
+.dept-info {
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 12px;
+}
+
+.logout-btn {
+    background: rgba(255, 77, 77, 0.1);
+    color: #ff4d4d;
+    border: 1px solid rgba(255, 77, 77, 0.2);
+    padding: 8px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: 'Rajdhani', sans-serif;
+    transition: all 0.2s;
+}
+
+.logout-btn:hover {
+    background: rgba(255, 77, 77, 0.2);
+}
+
+.dashboard-content {
+    display: grid;
+    grid-template-columns: 350px 1fr;
+    gap: 30px;
+}
+
+.overall-stat-card {
+    background: rgba(16, 18, 27, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 30px;
+    text-align: center;
+    height: fit-content;
+}
+
+.overall-stat-card h3 {
+    color: #fff;
+    margin-bottom: 20px;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+.attendance-ring {
+    position: relative;
+    width: 200px;
+    height: 200px;
+    margin: 0 auto;
+}
+
+.circular-chart {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    max-height: 250px;
+}
+
+.circle-bg {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.1);
+    stroke-width: 2;
+}
+
+.circle {
+    fill: none;
+    stroke: #00f2fe;
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    transition: stroke-dasharray 1s ease-out;
+}
+
+.percentage-text {
+    fill: #fff;
+    font-family: 'Rajdhani', sans-serif;
+    font-weight: bold;
+    font-size: 8px;
+    text-anchor: middle;
+}
+
+.status-message {
+    margin-top: 20px;
+    font-size: 14px;
+}
+
+.status-message .danger {
+    color: #ff4d4d;
+}
+
+.status-message .success {
+    color: #00f2fe;
+}
+
+.courses-section h3 {
+    color: #fff;
+    margin-bottom: 20px;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 24px;
+}
+
+.courses-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+}
+
+.course-stat-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+    padding: 20px;
+    transition: transform 0.2s;
+}
+
+.course-stat-card:hover {
+    transform: translateY(-2px);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.course-stat-card h4 {
+    color: #fff;
+    margin: 0 0 5px 0;
+    font-size: 16px;
+}
+
+.course-code {
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 12px;
+}
+
+.attendance-bar-container {
+    margin: 15px 0;
+}
+
+.bar-label {
+    display: flex;
+    justify-content: space-between;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 12px;
+    margin-bottom: 5px;
+}
+
+.bar-label .low {
+    color: #ff4d4d;
+}
+
+.bar-label .good {
+    color: #00f2fe;
+}
+
+.progress-track {
+    background: rgba(255, 255, 255, 0.1);
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    background: #00f2fe;
+    border-radius: 3px;
+    transition: width 1s;
+}
+
+.progress-fill.danger-fill {
+    background: #ff4d4d;
+}
+
+.session-stats {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 15px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 10px;
+}
+
+.stat-box {
+    text-align: center;
+}
+
+.stat-box .label {
+    display: block;
+    font-size: 10px;
+    color: rgba(255, 255, 255, 0.4);
+    text-transform: uppercase;
+}
+
+.stat-box .value {
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.stat-box .value.missed {
+    color: #ff4d4d;
+}
+
+/* Dashboard Timetable Grid - Compact Mode */
+.timetable-wrapper-dash {
+    margin-top: 20px;
+    background: rgba(0, 0, 0, 0.2);
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    overflow-x: auto;
+    /* Allow scroll only if absolutely necessary */
+}
+
+.timetable-wrapper-dash::-webkit-scrollbar {
+    height: 6px;
+}
+
+.timetable-wrapper-dash::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 3px;
+}
+
+.timetable-wrapper-dash::-webkit-scrollbar-thumb {
+    background: rgba(0, 242, 254, 0.3);
+    border-radius: 3px;
+}
+
+.timetable-grid-dash {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 2px;
+    /* Tight spacing */
+    table-layout: fixed;
+    /* Force equal column widths to fit container */
+}
+
+.timetable-grid-dash th,
+.timetable-grid-dash td {
+    padding: 6px 2px;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 11px;
+    /* Smaller font to fit */
+    border-radius: 4px;
+    border: none;
+    background: rgba(255, 255, 255, 0.03);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.timetable-grid-dash th {
+    color: #00f2fe;
+    background: rgba(0, 242, 254, 0.1);
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 10px;
+}
+
+.day-header-dash {
+    color: #fff !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    font-weight: bold;
+    width: 45px;
+    /* Fixed narrow width for Day column */
+}
+
+.filled-slot-dash {
+    background: rgba(0, 242, 254, 0.15) !important;
+    border: 1px solid rgba(0, 242, 254, 0.3) !important;
+    color: #fff !important;
+}
+
+.empty-slot-dash {
+    background: rgba(0, 0, 0, 0.2) !important;
+}
+
+.slot-code-dash {
+    display: block;
+    color: #fff;
+    font-weight: 600;
+    font-size: 10px;
+    /* Tiny text for code */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.slot-content-dash {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100%;
+    min-height: 25px;
+}
+
+.dash-placeholder {
+    opacity: 0.1;
+    font-size: 10px;
+}

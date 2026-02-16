@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: attendance-backend
+    env: node
+    region: singapore
+    plan: free
+    buildCommand: cd backend && npm install
+    startCommand: cd backend && node src/server.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3001
+      - key: DATABASE_URL
+        sync: false
+        # Add your Supabase connection string in Render dashboard
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        value: https://your-vercel-app.vercel.app
+        # Update this with your actual Vercel URL after deployment
+    healthCheckPath: /api/health

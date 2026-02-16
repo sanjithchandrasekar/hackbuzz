@@ -1,0 +1,441 @@
+DATABASE STRUCTURE REPORT
+=========================
+
+Found 9 tables in 'attendance_system':
+attendance_logs, beacons, class_sessions, courses, device_registry, faculty, fraud_alerts, student_enrollment, students
+
+---------------------------------------------------------
+TABLE: attendance_logs
+---------------------------------------------------------
+Columns: log_id (bigint), session_id (int), student_id (varchar(20)), checkin_time (timestamp), device_fingerprint (varchar(64)), beacon_uuid (varchar(36)), beacon_major (int), beacon_minor (int), beacon_rssi (int), gps_latitude (decimal(10,8)), gps_longitude (decimal(11,8)), gps_accuracy_meters (decimal(6,2)), qr_hash_provided (varchar(64)), biometric_verified (tinyint(1)), biometric_type (enum('face_id','touch_id','fingerprint','none')), device_verified (tinyint(1)), time_verified (tinyint(1)), qr_verified (tinyint(1)), location_verified (tinyint(1)), status (enum('present','late','invalid','flagged')), flag_reason (varchar(255)), app_version (varchar(20)), os_type (enum('ios','android')), os_version (varchar(20)), ip_address (varchar(45)), created_at (timestamp)
+
+Status: [EMPTY]
+
+---------------------------------------------------------
+TABLE: beacons
+---------------------------------------------------------
+Columns: beacon_id (int), uuid (varchar(36)), major (int), minor (int), location_name (varchar(100)), building (varchar(50)), floor_number (int), room_number (varchar(20)), latitude (decimal(10,8)), longitude (decimal(11,8)), geo_fence_radius (int), min_rssi (int), max_distance_meters (decimal(5,2)), is_active (tinyint(1)), last_heartbeat (timestamp), created_at (timestamp), updated_at (timestamp)
+
+Status: 3 rows shown (LIMIT 5)
+[
+  {
+    "beacon_id": 1,
+    "uuid": "FDA50693-A4E2-4FB1-AFCF-C6EB07647825",
+    "major": 1,
+    "minor": 101,
+    "location_name": "Lecture Hall 101",
+    "building": "Main Block",
+    "floor_number": 1,
+    "room_number": "101",
+    "latitude": "17.38504400",
+    "longitude": "78.48667100",
+    "geo_fence_radius": 50,
+    "min_rssi": -70,
+    "max_distance_meters": "10.00",
+    "is_active": 1,
+    "last_heartbeat": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "beacon_id": 2,
+    "uuid": "FDA50693-A4E2-4FB1-AFCF-C6EB07647825",
+    "major": 1,
+    "minor": 102,
+    "location_name": "Lecture Hall 102",
+    "building": "Main Block",
+    "floor_number": 1,
+    "room_number": "102",
+    "latitude": "17.38514400",
+    "longitude": "78.48677100",
+    "geo_fence_radius": 50,
+    "min_rssi": -70,
+    "max_distance_meters": "10.00",
+    "is_active": 1,
+    "last_heartbeat": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "beacon_id": 3,
+    "uuid": "FDA50693-A4E2-4FB1-AFCF-C6EB07647825",
+    "major": 2,
+    "minor": 201,
+    "location_name": "Computer Lab 201",
+    "building": "IT Block",
+    "floor_number": 2,
+    "room_number": "201",
+    "latitude": "17.38524400",
+    "longitude": "78.48687100",
+    "geo_fence_radius": 50,
+    "min_rssi": -70,
+    "max_distance_meters": "10.00",
+    "is_active": 1,
+    "last_heartbeat": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  }
+]
+
+---------------------------------------------------------
+TABLE: class_sessions
+---------------------------------------------------------
+Columns: session_id (int), course_id (varchar(20)), beacon_id (int), session_date (date), start_time (time), end_time (time), current_qr_hash (varchar(64)), qr_hash_generated_at (timestamp), checkin_window_minutes (int), status (enum('scheduled','in_progress','completed','cancelled')), created_at (timestamp), updated_at (timestamp)
+
+Status: 5 rows shown (LIMIT 5)
+[
+  {
+    "session_id": 1,
+    "course_id": "CS301",
+    "beacon_id": 1,
+    "session_date": "2026-02-06T18:30:00.000Z",
+    "start_time": "09:00:00",
+    "end_time": "10:00:00",
+    "current_qr_hash": "e729f51c2c82e59efa112ef42b4a6af7a3bc96126cabd3a0b7f9b9a51420ba05",
+    "qr_hash_generated_at": "2026-02-07T19:08:02.000Z",
+    "checkin_window_minutes": 15,
+    "status": "in_progress",
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T19:08:02.000Z"
+  },
+  {
+    "session_id": 2,
+    "course_id": "CS302",
+    "beacon_id": 2,
+    "session_date": "2026-02-06T18:30:00.000Z",
+    "start_time": "10:00:00",
+    "end_time": "11:00:00",
+    "current_qr_hash": "72ce35043801bc83f92b81ab5f29b2ffb0e13b40e58cc041e09786dbff65d03b",
+    "qr_hash_generated_at": "2026-02-07T18:25:02.000Z",
+    "checkin_window_minutes": 15,
+    "status": "in_progress",
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T18:25:02.000Z"
+  },
+  {
+    "session_id": 3,
+    "course_id": "CS303",
+    "beacon_id": 3,
+    "session_date": "2026-02-06T18:30:00.000Z",
+    "start_time": "11:00:00",
+    "end_time": "12:00:00",
+    "current_qr_hash": null,
+    "qr_hash_generated_at": null,
+    "checkin_window_minutes": 15,
+    "status": "scheduled",
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "session_id": 4,
+    "course_id": "CS301",
+    "beacon_id": 1,
+    "session_date": "2026-02-06T18:30:00.000Z",
+    "start_time": "14:00:00",
+    "end_time": "15:00:00",
+    "current_qr_hash": null,
+    "qr_hash_generated_at": null,
+    "checkin_window_minutes": 15,
+    "status": "scheduled",
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "session_id": 5,
+    "course_id": "CS302",
+    "beacon_id": 2,
+    "session_date": "2026-02-06T18:30:00.000Z",
+    "start_time": "15:00:00",
+    "end_time": "16:00:00",
+    "current_qr_hash": null,
+    "qr_hash_generated_at": null,
+    "checkin_window_minutes": 15,
+    "status": "scheduled",
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  }
+]
+
+---------------------------------------------------------
+TABLE: courses
+---------------------------------------------------------
+Columns: course_id (varchar(20)), course_name (varchar(100)), course_description (text), credits (int), department (varchar(50)), instructor_name (varchar(100)), instructor_email (varchar(100)), min_attendance_percentage (decimal(5,2)), is_active (tinyint(1)), created_at (timestamp), updated_at (timestamp)
+
+Status: 3 rows shown (LIMIT 5)
+[
+  {
+    "course_id": "CS301",
+    "course_name": "Data Structures & Algorithms",
+    "course_description": null,
+    "credits": 3,
+    "department": "Computer Science",
+    "instructor_name": "Dr. John Smith",
+    "instructor_email": "john.smith@university.edu",
+    "min_attendance_percentage": "75.00",
+    "is_active": 1,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "course_id": "CS302",
+    "course_name": "Database Management Systems",
+    "course_description": null,
+    "credits": 3,
+    "department": "Computer Science",
+    "instructor_name": "Dr. Jane Doe",
+    "instructor_email": "jane.doe@university.edu",
+    "min_attendance_percentage": "75.00",
+    "is_active": 1,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "course_id": "CS303",
+    "course_name": "Operating Systems",
+    "course_description": null,
+    "credits": 3,
+    "department": "Computer Science",
+    "instructor_name": "Dr. Bob Wilson",
+    "instructor_email": "bob.wilson@university.edu",
+    "min_attendance_percentage": "75.00",
+    "is_active": 1,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  }
+]
+
+---------------------------------------------------------
+TABLE: device_registry
+---------------------------------------------------------
+Columns: registry_id (int), device_fingerprint (varchar(64)), device_model (varchar(100)), device_manufacturer (varchar(100)), os_type (enum('ios','android')), os_version (varchar(20)), current_student_id (varchar(20)), registration_count (int), first_registered_at (timestamp), last_registered_at (timestamp), is_blacklisted (tinyint(1)), blacklist_reason (varchar(255)), blacklisted_at (timestamp)
+
+Status: [EMPTY]
+
+---------------------------------------------------------
+TABLE: faculty
+---------------------------------------------------------
+Columns: faculty_id (varchar(20)), name (varchar(100)), email (varchar(100)), department (varchar(50)), created_at (timestamp), updated_at (timestamp)
+
+Status: 1 rows shown (LIMIT 5)
+[
+  {
+    "faculty_id": "fac",
+    "name": "3",
+    "email": "fac@gmail.com",
+    "department": "CSE",
+    "created_at": "2026-02-14T16:18:36.000Z",
+    "updated_at": "2026-02-14T16:18:36.000Z"
+  }
+]
+
+---------------------------------------------------------
+TABLE: fraud_alerts
+---------------------------------------------------------
+Columns: alert_id (int), alert_type (enum('duplicate_device','location_mismatch','time_anomaly','rapid_checkins','device_change','vpn_detected','emulator_detected','other')), student_id (varchar(20)), session_id (int), device_fingerprint (varchar(64)), severity (enum('low','medium','high','critical')), description (text), evidence_json (json), status (enum('pending','investigating','resolved','dismissed')), resolved_by (varchar(100)), resolution_notes (text), resolved_at (timestamp), created_at (timestamp)
+
+Status: 3 rows shown (LIMIT 5)
+[
+  {
+    "alert_id": 1,
+    "alert_type": "time_anomaly",
+    "student_id": "STU2024001",
+    "session_id": 1,
+    "device_fingerprint": null,
+    "severity": "medium",
+    "description": "Invalid QR code hash provided. Hash mismatch detected.",
+    "evidence_json": null,
+    "status": "pending",
+    "resolved_by": null,
+    "resolution_notes": null,
+    "resolved_at": null,
+    "created_at": "2026-02-07T17:05:57.000Z"
+  },
+  {
+    "alert_id": 2,
+    "alert_type": "time_anomaly",
+    "student_id": "STU2024001",
+    "session_id": 1,
+    "device_fingerprint": null,
+    "severity": "medium",
+    "description": "Invalid QR code hash provided. Hash mismatch detected.",
+    "evidence_json": null,
+    "status": "pending",
+    "resolved_by": null,
+    "resolution_notes": null,
+    "resolved_at": null,
+    "created_at": "2026-02-07T17:12:04.000Z"
+  },
+  {
+    "alert_id": 3,
+    "alert_type": "time_anomaly",
+    "student_id": "STU2024001",
+    "session_id": 1,
+    "device_fingerprint": null,
+    "severity": "medium",
+    "description": "Invalid QR code hash provided. Expected: 393A24BF..., Got: F1F7C083...",
+    "evidence_json": null,
+    "status": "pending",
+    "resolved_by": null,
+    "resolution_notes": null,
+    "resolved_at": null,
+    "created_at": "2026-02-07T17:29:44.000Z"
+  }
+]
+
+---------------------------------------------------------
+TABLE: student_enrollment
+---------------------------------------------------------
+Columns: enrollment_id (int), student_id (varchar(20)), course_id (varchar(20)), enrollment_date (date), semester (varchar(20)), academic_year (varchar(10)), status (enum('active','dropped','completed','suspended')), total_sessions (int), attended_sessions (int), attendance_percentage (decimal(5,2)), last_attendance_update (timestamp), created_at (timestamp), updated_at (timestamp)
+
+Status: 5 rows shown (LIMIT 5)
+[
+  {
+    "enrollment_id": 1,
+    "student_id": "STU2024001",
+    "course_id": "CS301",
+    "enrollment_date": "2024-07-31T18:30:00.000Z",
+    "semester": "Fall 2024",
+    "academic_year": "2024-25",
+    "status": "active",
+    "total_sessions": 30,
+    "attended_sessions": 0,
+    "attendance_percentage": "0.00",
+    "last_attendance_update": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "enrollment_id": 2,
+    "student_id": "STU2024001",
+    "course_id": "CS302",
+    "enrollment_date": "2024-07-31T18:30:00.000Z",
+    "semester": "Fall 2024",
+    "academic_year": "2024-25",
+    "status": "active",
+    "total_sessions": 30,
+    "attended_sessions": 0,
+    "attendance_percentage": "0.00",
+    "last_attendance_update": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "enrollment_id": 3,
+    "student_id": "STU2024002",
+    "course_id": "CS301",
+    "enrollment_date": "2024-07-31T18:30:00.000Z",
+    "semester": "Fall 2024",
+    "academic_year": "2024-25",
+    "status": "active",
+    "total_sessions": 30,
+    "attended_sessions": 0,
+    "attendance_percentage": "0.00",
+    "last_attendance_update": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "enrollment_id": 4,
+    "student_id": "STU2024002",
+    "course_id": "CS303",
+    "enrollment_date": "2024-07-31T18:30:00.000Z",
+    "semester": "Fall 2024",
+    "academic_year": "2024-25",
+    "status": "active",
+    "total_sessions": 30,
+    "attended_sessions": 0,
+    "attendance_percentage": "0.00",
+    "last_attendance_update": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  },
+  {
+    "enrollment_id": 5,
+    "student_id": "STU2024003",
+    "course_id": "CS301",
+    "enrollment_date": "2024-07-31T18:30:00.000Z",
+    "semester": "Fall 2024",
+    "academic_year": "2024-25",
+    "status": "active",
+    "total_sessions": 30,
+    "attended_sessions": 0,
+    "attendance_percentage": "0.00",
+    "last_attendance_update": null,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z"
+  }
+]
+
+---------------------------------------------------------
+TABLE: students
+---------------------------------------------------------
+Columns: student_id (varchar(20)), first_name (varchar(50)), last_name (varchar(50)), email (varchar(100)), phone (varchar(15)), device_fingerprint (varchar(64)), device_registered_at (timestamp), is_active (tinyint(1)), created_at (timestamp), updated_at (timestamp), department (varchar(50)), year (varchar(10)), class_name (varchar(50)), section (varchar(10))
+
+Status: 4 rows shown (LIMIT 5)
+[
+  {
+    "student_id": "24CSR2",
+    "first_name": "Generic",
+    "last_name": "H2 (Embedded)",
+    "email": "shanjayum@gmail.com",
+    "phone": null,
+    "device_fingerprint": null,
+    "device_registered_at": null,
+    "is_active": 1,
+    "created_at": "2026-02-14T16:05:18.000Z",
+    "updated_at": "2026-02-14T16:05:18.000Z",
+    "department": "CSE",
+    "year": "I",
+    "class_name": "cs",
+    "section": "A"
+  },
+  {
+    "student_id": "STU2024001",
+    "first_name": "Alice",
+    "last_name": "Johnson",
+    "email": "alice.j@student.edu",
+    "phone": "9876543210",
+    "device_fingerprint": "DEMO-hkn89i1sbs5",
+    "device_registered_at": "2026-02-07T17:29:44.000Z",
+    "is_active": 1,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T17:29:44.000Z",
+    "department": null,
+    "year": null,
+    "class_name": null,
+    "section": null
+  },
+  {
+    "student_id": "STU2024002",
+    "first_name": "Bob",
+    "last_name": "Smith",
+    "email": "bob.s@student.edu",
+    "phone": "9876543211",
+    "device_fingerprint": null,
+    "device_registered_at": null,
+    "is_active": 1,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z",
+    "department": null,
+    "year": null,
+    "class_name": null,
+    "section": null
+  },
+  {
+    "student_id": "STU2024003",
+    "first_name": "Charlie",
+    "last_name": "Brown",
+    "email": "charlie.b@student.edu",
+    "phone": "9876543212",
+    "device_fingerprint": null,
+    "device_registered_at": null,
+    "is_active": 1,
+    "created_at": "2026-02-07T16:44:55.000Z",
+    "updated_at": "2026-02-07T16:44:55.000Z",
+    "department": null,
+    "year": null,
+    "class_name": null,
+    "section": null
+  }
+]
+

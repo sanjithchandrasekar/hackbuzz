@@ -1,0 +1,362 @@
+.timetable-setup-container {
+    padding: 40px;
+    background: #0a0b10;
+    min-height: 100vh;
+    font-family: 'Exo 2', sans-serif;
+}
+
+.setup-card {
+    max-width: 1000px;
+    margin: 0 auto;
+}
+
+.setup-header {
+    text-align: center;
+    margin-bottom: 40px;
+}
+
+.setup-header h2 {
+    color: #fff;
+    font-size: 32px;
+    font-family: 'Rajdhani', sans-serif;
+    margin-bottom: 10px;
+}
+
+.setup-header p {
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.course-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 20px;
+}
+
+.course-card-select {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+}
+
+.course-card-select:hover {
+    background: rgba(255, 255, 255, 0.08);
+    transform: translateY(-2px);
+}
+
+.course-card-select.selected {
+    background: rgba(79, 172, 254, 0.1);
+    border-color: #4facfe;
+    box-shadow: 0 0 20px rgba(79, 172, 254, 0.2);
+}
+
+.selection-indicator {
+    position: absolute;
+    top: 15px;
+    right: 15px;
+    font-size: 10px;
+    text-transform: uppercase;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.course-card-select.selected .selection-indicator {
+    background: #4facfe;
+    color: #000;
+    font-weight: 700;
+}
+
+.course-card-select h3 {
+    color: #fff;
+    font-size: 18px;
+    margin: 10px 0;
+    padding-right: 60px;
+    /* Space for indicator */
+}
+
+.course-meta {
+    display: flex;
+    gap: 10px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.5);
+    margin-bottom: 15px;
+}
+
+.course-meta span {
+    background: rgba(255, 255, 255, 0.05);
+    padding: 2px 6px;
+    border-radius: 4px;
+}
+
+.instructor {
+    color: #00f2fe;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.setup-actions {
+    margin-top: 40px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(16, 18, 27, 0.9);
+    padding: 20px 30px;
+    border-radius: 12px;
+    position: sticky;
+    bottom: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.selection-count {
+    color: #fff;
+    font-weight: 600;
+}
+
+.save-btn {
+    background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+    border: none;
+    color: #000;
+    font-weight: 700;
+    padding: 12px 30px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: 'Rajdhani', sans-serif;
+    text-transform: uppercase;
+    font-size: 16px;
+}
+
+.save-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    background: #555;
+    color: #888;
+}
+
+.error-banner {
+    background: rgba(255, 77, 77, 0.1);
+    color: #ff4d4d;
+    padding: 15px;
+    border-radius: 8px;
+    margin-bottom: 30px;
+    text-align: center;
+}
+
+.student-setup-loading {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    color: #fff;
+    font-size: 20px;
+    background: #0a0b10;
+}
+
+/* Add Course Form */
+.add-missing-course {
+    margin: 30px 0;
+    text-align: center;
+}
+
+.text-btn-add {
+    background: none;
+    border: none;
+    color: #4facfe;
+    cursor: pointer;
+    font-size: 14px;
+    font-family: 'Exo 2', sans-serif;
+    text-decoration: underline;
+}
+
+.add-course-form {
+    background: rgba(255, 255, 255, 0.05);
+    padding: 20px;
+    border-radius: 8px;
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+    display: inline-block;
+    text-align: left;
+}
+
+.add-course-form h4 {
+    margin-top: 0;
+    color: #fff;
+    font-size: 16px;
+    margin-bottom: 15px;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+.form-row {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+}
+
+.setup-input {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    padding: 10px 12px;
+    border-radius: 4px;
+    color: #fff;
+    font-family: 'Exo 2', sans-serif;
+    width: 200px;
+}
+
+.setup-input:focus {
+    border-color: #00f2fe;
+    outline: none;
+}
+
+.form-actions-inline {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
+.add-btn-small {
+    background: #00f2fe;
+    border: none;
+    color: #000;
+    padding: 8px 15px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-weight: 600;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+.cancel-btn-small {
+    background: none;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #fff;
+    padding: 8px 15px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+.error-small {
+    color: #ff4d4d;
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+
+/* Timetable Grid Styles */
+.timetable-grid-section {
+    margin-top: 30px;
+    margin-bottom: 30px;
+    background: rgba(0, 0, 0, 0.2);
+    padding: 20px;
+    border-radius: 12px;
+}
+
+.section-title {
+    color: #fff;
+    font-size: 18px;
+    margin-bottom: 20px;
+    border-left: 4px solid #00f2fe;
+    padding-left: 10px;
+    font-family: 'Rajdhani', sans-serif;
+}
+
+.timetable-wrapper {
+    overflow-x: auto;
+}
+
+.timetable-grid {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 600px;
+    table-layout: fixed;
+}
+
+.timetable-grid th,
+.timetable-grid td {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 8px;
+    text-align: center;
+    color: #ccc;
+    font-size: 13px;
+    font-family: 'Exo 2', sans-serif;
+}
+
+.timetable-grid th {
+    background: rgba(0, 242, 254, 0.1);
+    color: #00f2fe;
+    font-weight: 600;
+}
+
+.day-header {
+    background: rgba(255, 255, 255, 0.05);
+    font-weight: 600;
+    color: #fff;
+    width: 80px;
+}
+
+.time-slot {
+    height: 60px;
+    cursor: pointer;
+    transition: background 0.2s;
+    position: relative;
+    vertical-align: middle;
+}
+
+.time-slot:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.filled-slot {
+    background: rgba(0, 242, 254, 0.15) !important;
+    border: 1px solid #00f2fe !important;
+    color: #fff;
+}
+
+.slot-content {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+}
+
+.slot-code {
+    display: block;
+    font-weight: bold;
+    font-size: 12px;
+}
+
+.clear-slot-btn {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    background: none;
+    border: none;
+    color: rgba(255, 77, 77, 0.7);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 4px;
+}
+
+.clear-slot-btn:hover {
+    color: #ff4d4d;
+}
+
+/* Active Paint Highlight */
+.course-card-select.active-paint {
+    border: 2px solid #00f2fe;
+    background: rgba(0, 242, 254, 0.05);
+    box-shadow: 0 0 15px rgba(0, 242, 254, 0.2);
+    transform: translateY(-2px);
+}
+
+.selection-indicator {
+    font-size: 12px;
+    font-weight: bold;
+}

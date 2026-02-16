@@ -1,0 +1,431 @@
+@import url('https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500;600;700&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+/* --- Theme Variables: Cyber Gold --- */
+:root {
+    --primary-gold: #ffcc00;
+    /* Rich Cyber Gold */
+    --gold-glow: rgba(255, 204, 0, 0.6);
+    --dark-bg: #0a0b10;
+    --panel-bg: rgba(16, 18, 27, 0.85);
+    --border-color: rgba(255, 204, 0, 0.2);
+    --text-primary: #ffffff;
+    --text-muted: rgba(255, 255, 255, 0.5);
+    --font-heading: 'Rajdhani', sans-serif;
+    --font-body: 'Exo 2', sans-serif;
+}
+
+.admin-login-container {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--dark-bg);
+    /* Hexagonal Mesh Background */
+    background-image:
+        linear-gradient(30deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
+        linear-gradient(150deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
+        linear-gradient(30deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
+        linear-gradient(150deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
+        linear-gradient(60deg, rgba(255, 204, 0, 0.05) 25%, transparent 25.5%, transparent 75%, rgba(255, 204, 0, 0.05) 75%, rgba(255, 204, 0, 0.05)),
+        linear-gradient(60deg, rgba(255, 204, 0, 0.05) 25%, transparent 25.5%, transparent 75%, rgba(255, 204, 0, 0.05) 75%, rgba(255, 204, 0, 0.05));
+    background-size: 80px 140px;
+    background-position: 0 0, 0 0, 40px 70px, 40px 70px, 0 0, 40px 70px;
+    font-family: var(--font-body);
+    padding: 20px;
+}
+
+.login-card {
+    display: flex;
+    width: 900px;
+    max-width: 95vw;
+    height: 550px;
+    background: var(--panel-bg);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 0 60px -10px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 204, 0, 0.1) inset;
+    position: relative;
+    overflow: hidden;
+    animation: slideInUp 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+
+    /* Cyber Cut Corner */
+    clip-path: polygon(20px 0, 100% 0,
+            100% calc(100% - 20px), calc(100% - 20px) 100%,
+            0 100%, 0 20px);
+}
+
+@keyframes slideInUp {
+    from {
+        opacity: 0;
+        transform: translateY(50px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Decorations */
+.login-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 60px;
+    height: 60px;
+    border-top: 2px solid var(--primary-gold);
+    border-left: 2px solid var(--primary-gold);
+    pointer-events: none;
+    z-index: 10;
+}
+
+.login-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 60px;
+    height: 60px;
+    border-bottom: 2px solid var(--primary-gold);
+    border-right: 2px solid var(--primary-gold);
+    pointer-events: none;
+    z-index: 10;
+}
+
+/* --- Left Side: Form --- */
+.login-left {
+    flex: 1;
+    padding: 50px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    position: relative;
+    border-right: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.brand-header {
+    margin-bottom: 40px;
+}
+
+.brand-logo {
+    font-family: var(--font-heading);
+    font-size: 32px;
+    font-weight: 700;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 5px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+.brand-logo span {
+    color: var(--primary-gold);
+    text-shadow: 0 0 15px var(--gold-glow);
+}
+
+.brand-subtitle {
+    font-size: 12px;
+    color: var(--primary-gold);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-weight: 600;
+    opacity: 0.8;
+}
+
+.login-form {
+    width: 100%;
+}
+
+.input-container {
+    margin-bottom: 25px;
+    position: relative;
+}
+
+.input-label {
+    position: absolute;
+    top: -10px;
+    left: 12px;
+    background: var(--dark-bg);
+    /* Match bg to hide line */
+    padding: 0 6px;
+    color: var(--text-muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-weight: 600;
+    z-index: 2;
+}
+
+.input-field {
+    width: 100%;
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 4px;
+    padding: 16px 18px;
+    color: var(--primary-gold);
+    font-size: 16px;
+    font-family: var(--font-body);
+    transition: all 0.3s ease;
+    outline: none;
+}
+
+.input-field:focus {
+    border-color: var(--primary-gold);
+    box-shadow: 0 0 15px rgba(255, 204, 0, 0.1);
+}
+
+.login-actions {
+    margin-top: 30px;
+}
+
+.submit-btn {
+    width: 100%;
+    background: var(--primary-gold);
+    color: black;
+    border: none;
+    padding: 16px;
+    font-size: 16px;
+    font-weight: 700;
+    font-family: var(--font-heading);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.submit-btn:hover:not(:disabled) {
+    background: #ffd633;
+    transform: translateY(-2px);
+    box-shadow: 0 5px 20px rgba(255, 204, 0, 0.3);
+}
+
+.submit-btn:disabled {
+    background: #333;
+    color: #666;
+    cursor: not-allowed;
+}
+
+.back-link {
+    display: block;
+    text-align: center;
+    margin-top: 25px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 13px;
+    transition: color 0.2s;
+    cursor: pointer;
+    background: none;
+    border: none;
+    width: 100%;
+}
+
+.back-link:hover {
+    color: var(--primary-gold);
+}
+
+
+/* --- Right Side: Camera --- */
+.login-right {
+    flex: 1.3;
+    position: relative;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.camera-feed {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.6;
+    filter: sepia(100%) hue-rotate(5deg) saturate(1.5) contrast(1.2);
+    /* Gold Tint */
+}
+
+/* Grid Overlay on Camera */
+.camera-overlay {
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(rgba(255, 204, 0, 0.1) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 204, 0, 0.1) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* Face Scanner UI */
+.face-scanner {
+    width: 260px;
+    height: 260px;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    border: 2px solid rgba(255, 204, 0, 0.3);
+    z-index: 5;
+    /* HUD Corners */
+}
+
+.scanner-corner {
+    position: absolute;
+    width: 40px;
+    height: 40px;
+    border: 3px solid var(--primary-gold);
+    transition: 0.4s;
+}
+
+.tl {
+    top: -2px;
+    left: -2px;
+    border-width: 3px 0 0 3px;
+}
+
+.tr {
+    top: -2px;
+    right: -2px;
+    border-width: 3px 3px 0 0;
+}
+
+.bl {
+    bottom: -2px;
+    left: -2px;
+    border-width: 0 0 3px 3px;
+}
+
+.br {
+    bottom: -2px;
+    right: -2px;
+    border-width: 0 3px 3px 0;
+}
+
+.face-scanner.scanning .scanner-corner,
+.face-scanner.verified .scanner-corner {
+    width: 80px;
+    height: 80px;
+    border-color: #00ff88;
+    /* Turn Green on scan/verify */
+    box-shadow: 0 0 15px rgba(0, 255, 136, 0.5);
+}
+
+.face-scanner.error .scanner-corner {
+    border-color: #ff3333;
+    box-shadow: 0 0 15px rgba(255, 51, 51, 0.5);
+}
+
+/* Scanning Light */
+.scan-beam {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: var(--primary-gold);
+    box-shadow: 0 0 10px var(--primary-gold);
+    opacity: 0;
+}
+
+.face-scanner.scanning .scan-beam {
+    animation: scanPulse 1.2s ease-in-out infinite;
+    opacity: 1;
+}
+
+@keyframes scanPulse {
+    0% {
+        top: 10%;
+        opacity: 0;
+    }
+
+    50% {
+        opacity: 1;
+    }
+
+    100% {
+        top: 90%;
+        opacity: 0;
+    }
+}
+
+/* Status Text */
+.scan-status {
+    position: absolute;
+    bottom: -60px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--primary-gold);
+    font-family: var(--font-heading);
+    font-weight: 600;
+    font-size: 16px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-align: center;
+    text-shadow: 0 0 10px var(--gold-glow);
+    white-space: nowrap;
+}
+
+/* Verified Photo Overlay */
+.verified-photo-overlay {
+    position: absolute;
+    inset: 0;
+    background: #000;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+.verified-image-container {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.verified-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.8;
+    filter: sepia(100%) hue-rotate(5deg) saturate(1.2);
+}
+
+.match-overlay {
+    position: absolute;
+    bottom: 20px;
+    background: var(--primary-gold);
+    color: black;
+    font-family: var(--font-heading);
+    font-weight: 800;
+    font-size: 20px;
+    padding: 5px 20px;
+    transform: skewX(-20deg);
+    box-shadow: 0 0 20px rgba(255, 204, 0, 0.4);
+}
+
+.match-overlay span {
+    display: block;
+    transform: skewX(20deg);
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+    .login-card {
+        flex-direction: column;
+        height: auto;
+        width: 100%;
+        max-width: 450px;
+    }
+
+    .login-right {
+        height: 250px;
+        order: -1;
+    }
+
+    .login-left {
+        padding: 30px;
+    }
+}

@@ -1,0 +1,517 @@
+/**
+ * Mobile Simulator Styles
+ */
+
+.mobile-simulator {
+    min-height: 100vh;
+    background: linear-gradient(135deg, #2d3436 0%, #636e72 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 40px;
+    padding: 40px;
+}
+
+.phone-frame {
+    width: 375px;
+    height: 750px;
+    background: #1a1a2e;
+    border-radius: 50px;
+    padding: 12px;
+    box-shadow:
+        0 0 0 3px #333,
+        0 0 0 6px #1a1a1a,
+        0 30px 60px rgba(0, 0, 0, 0.5);
+    position: relative;
+}
+
+.phone-notch {
+    width: 150px;
+    height: 30px;
+    background: #1a1a2e;
+    border-radius: 0 0 20px 20px;
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+}
+
+.phone-screen {
+    width: 100%;
+    height: 100%;
+    background: white;
+    border-radius: 40px;
+    overflow: hidden;
+}
+
+.phone-home-bar {
+    width: 140px;
+    height: 5px;
+    background: #333;
+    border-radius: 3px;
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+/* Screens */
+.screen {
+    height: 100%;
+    padding: 60px 24px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* Login Screen */
+.login-screen {
+    justify-content: center;
+    background: linear-gradient(180deg, #6c63ff 0%, #764ba2 100%);
+    color: white;
+}
+
+.app-logo {
+    font-size: 80px;
+    margin-bottom: 16px;
+}
+
+.login-screen h1 {
+    font-size: 32px;
+    margin-bottom: 8px;
+}
+
+.login-screen p {
+    opacity: 0.8;
+    margin-bottom: 32px;
+}
+
+.login-screen input {
+    width: 100%;
+    padding: 16px;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    margin-bottom: 16px;
+    text-align: center;
+}
+
+.primary-btn {
+    width: 100%;
+    padding: 16px;
+    background: white;
+    color: #6c63ff;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.primary-btn:hover {
+    transform: scale(1.02);
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
+}
+
+.primary-btn:active {
+    transform: scale(0.98);
+}
+
+.error-msg {
+    margin-top: 16px;
+    color: #ff6b6b;
+    font-size: 14px;
+    background: rgba(255, 107, 107, 0.1);
+    padding: 8px 16px;
+    border-radius: 8px;
+}
+
+/* Home Screen */
+.home-screen {
+    background: #f8f9fa;
+    padding-top: 50px;
+}
+
+.home-header {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+}
+
+.greeting {
+    font-size: 18px;
+    font-weight: 600;
+    color: #1a1a2e;
+}
+
+.logout-btn {
+    background: transparent;
+    border: 1px solid #999;
+    color: #666;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.scan-card {
+    width: 100%;
+    background: linear-gradient(135deg, #6c63ff, #764ba2);
+    color: white;
+    padding: 32px;
+    border-radius: 20px;
+    text-align: center;
+    margin-bottom: 24px;
+}
+
+.scan-icon {
+    font-size: 48px;
+    margin-bottom: 12px;
+}
+
+.scan-card h2 {
+    margin-bottom: 8px;
+    font-size: 20px;
+}
+
+.scan-card p {
+    opacity: 0.8;
+    font-size: 14px;
+}
+
+.manual-entry .code-input {
+    width: 100%;
+    padding: 14px;
+    background: #2a2a4a;
+    border: 2px solid #444;
+    border-radius: 12px;
+    color: white;
+    font-size: 18px;
+    text-align: center;
+    font-family: monospace;
+    letter-spacing: 2px;
+    margin-bottom: 16px;
+}
+
+.session-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.session-row label {
+    color: #888;
+    font-size: 12px;
+}
+
+.session-row .session-input {
+    width: 50px;
+    padding: 10px;
+    background: #2a2a4a;
+    border: 1px solid #444;
+    border-radius: 8px;
+    color: white;
+    text-align: center;
+}
+
+.session-row .code-short-input {
+    flex: 1;
+    padding: 10px;
+    background: #2a2a4a;
+    border: 1px solid #444;
+    border-radius: 8px;
+    color: white;
+    font-family: monospace;
+    letter-spacing: 2px;
+}
+
+.hint-box {
+    margin-top: 20px;
+    padding: 12px;
+    background: rgba(108, 99, 255, 0.2);
+    border-radius: 12px;
+    text-align: center;
+}
+
+.hint-box p {
+    margin: 4px 0;
+    font-size: 12px;
+    color: #aaa;
+}
+
+.simulator-info code {
+    background: rgba(108, 99, 255, 0.3);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: monospace;
+}
+
+.code-input-group {
+    margin-bottom: 12px;
+}
+
+.code-input-group input {
+    width: 100%;
+    padding: 16px;
+    border: 2px solid #e0e0e0;
+    border-radius: 12px;
+    font-size: 18px;
+    text-align: center;
+    font-family: monospace;
+    letter-spacing: 3px;
+    font-weight: bold;
+}
+
+.code-input-group input:focus {
+    border-color: #6c63ff;
+    outline: none;
+}
+
+.session-input {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.session-input label {
+    color: #666;
+    font-size: 14px;
+}
+
+.session-input input {
+    width: 80px;
+    padding: 10px;
+    border: 2px solid #e0e0e0;
+    border-radius: 8px;
+    font-size: 16px;
+    text-align: center;
+}
+
+.secondary-btn {
+    width: 100%;
+    padding: 16px;
+    background: #1a1a2e;
+    color: white;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.secondary-btn:hover:not(:disabled) {
+    background: #2d2d4a;
+    transform: scale(1.02);
+}
+
+.secondary-btn:disabled {
+    background: #ccc;
+    cursor: not-allowed;
+}
+
+/* Biometric Screen */
+.biometric-screen {
+    background: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
+    justify-content: center;
+    color: white;
+}
+
+.face-id-icon {
+    font-size: 100px;
+    margin-bottom: 24px;
+}
+
+.biometric-screen h2 {
+    margin-bottom: 12px;
+    font-size: 24px;
+}
+
+.biometric-screen p {
+    opacity: 0.7;
+    margin-bottom: 12px;
+}
+
+.code-preview {
+    background: rgba(255, 255, 255, 0.1);
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-family: monospace;
+    margin-bottom: 32px !important;
+}
+
+.verify-btn {
+    background: linear-gradient(135deg, #00b894, #00cec9) !important;
+    color: white !important;
+}
+
+.back-link {
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.6);
+    margin-top: 24px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.back-link:hover {
+    color: white;
+}
+
+/* Verifying Animation */
+.verifying {
+    text-align: center;
+}
+
+.face-scan-animation {
+    position: relative;
+    width: 150px;
+    height: 150px;
+    margin-bottom: 32px;
+}
+
+.face-outline {
+    font-size: 80px;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.scan-ring {
+    position: absolute;
+    inset: 0;
+    border: 4px solid #6c63ff;
+    border-radius: 50%;
+    animation: scan-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes scan-pulse {
+
+    0%,
+    100% {
+        transform: scale(0.8);
+        opacity: 1;
+    }
+
+    50% {
+        transform: scale(1.1);
+        opacity: 0.5;
+    }
+}
+
+/* Success Screen */
+.success-screen {
+    background: linear-gradient(180deg, #00b894 0%, #00cec9 100%);
+    justify-content: center;
+    color: white;
+    text-align: center;
+}
+
+.success-icon {
+    font-size: 100px;
+    margin-bottom: 24px;
+}
+
+.success-screen h2 {
+    margin-bottom: 12px;
+    font-size: 24px;
+}
+
+.success-message {
+    opacity: 0.9;
+    margin-bottom: 8px;
+}
+
+.time-stamp {
+    font-size: 32px;
+    font-weight: 700;
+    margin: 16px 0 32px;
+}
+
+/* Error Screen */
+.error-screen {
+    background: linear-gradient(180deg, #ff6b6b 0%, #ee5a5a 100%);
+    justify-content: center;
+    color: white;
+    text-align: center;
+}
+
+.error-icon {
+    font-size: 100px;
+    margin-bottom: 24px;
+}
+
+.error-screen h2 {
+    margin-bottom: 12px;
+}
+
+.error-message {
+    opacity: 0.9;
+    margin-bottom: 32px;
+    padding: 0 20px;
+}
+
+/* Simulator Info */
+.simulator-info {
+    background: rgba(255, 255, 255, 0.1);
+    padding: 24px;
+    border-radius: 16px;
+    color: white;
+    max-width: 320px;
+}
+
+.simulator-info h3 {
+    margin-bottom: 12px;
+    font-size: 18px;
+}
+
+.simulator-info>p {
+    font-size: 14px;
+    opacity: 0.8;
+    margin-bottom: 16px;
+}
+
+.info-details {
+    background: rgba(0, 0, 0, 0.2);
+    padding: 16px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+.info-details p {
+    margin-bottom: 8px;
+    font-size: 14px;
+}
+
+.info-details ol {
+    padding-left: 20px;
+    font-size: 13px;
+    opacity: 0.9;
+}
+
+.info-details li {
+    margin-bottom: 6px;
+}
+
+.device-id {
+    font-size: 12px;
+    opacity: 0.6;
+}
+
+.device-id code {
+    display: block;
+    background: rgba(0, 0, 0, 0.3);
+    padding: 8px;
+    border-radius: 6px;
+    font-size: 10px;
+    word-break: break-all;
+    margin-top: 8px;
+}

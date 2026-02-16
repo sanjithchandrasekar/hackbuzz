@@ -1,0 +1,163 @@
+/* FacultyDashboard.css */
+.faculty-dashboard {
+    min-height: 100vh;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: 'Inter', sans-serif;
+    padding: 20px;
+}
+
+.fd-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(30, 41, 59, 0.5);
+    padding: 20px 30px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    margin-bottom: 30px;
+    backdrop-filter: blur(10px);
+}
+
+.fd-header h1 {
+    margin: 0;
+    font-size: 24px;
+    background: linear-gradient(to right, #4facfe, #00f2fe);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.logout-btn {
+    background: rgba(255, 77, 77, 0.1);
+    color: #ff4d4d;
+    border: 1px solid rgba(255, 77, 77, 0.2);
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.logout-btn:hover {
+    background: rgba(255, 77, 77, 0.2);
+}
+
+.fd-controls {
+    display: flex;
+    gap: 15px;
+    flex-wrap: wrap;
+    background: #1e293b;
+    padding: 20px;
+    border-radius: 12px;
+    border: 1px solid #334155;
+    margin-bottom: 30px;
+    align-items: flex-end;
+}
+
+.control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 100px;
+}
+
+.control-group label {
+    font-size: 12px;
+    text-transform: uppercase;
+    color: #94a3b8;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+}
+
+.control-group input,
+.control-group select {
+    padding: 10px;
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    color: white;
+    font-size: 14px;
+    outline: none;
+}
+
+.control-group input:focus,
+.control-group select:focus {
+    border-color: #4facfe;
+}
+
+.fetch-btn {
+    padding: 10px 24px;
+    background: #4facfe;
+    color: white;
+    font-weight: bold;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    height: 42px;
+    /* Accessibly sized */
+    transition: background 0.2s;
+}
+
+.fetch-btn:hover {
+    background: #00f2fe;
+}
+
+.fd-content {
+    background: #1e293b;
+    border-radius: 12px;
+    border: 1px solid #334155;
+    overflow: hidden;
+    min-height: 50vh;
+}
+
+.student-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.student-table th {
+    background: #334155;
+    color: #cbd5e1;
+    text-align: left;
+    padding: 15px;
+    font-size: 13px;
+    text-transform: uppercase;
+}
+
+.student-table td {
+    padding: 15px;
+    border-bottom: 1px solid #334155;
+    color: #e2e8f0;
+}
+
+.student-table tr:hover {
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.risk-critical {
+    color: #ff4d4d;
+    font-weight: bold;
+}
+
+.risk-warning {
+    color: #fbbf24;
+    font-weight: bold;
+}
+
+.risk-good {
+    color: #4ade80;
+    font-weight: bold;
+}
+
+.badge {
+    background: rgba(74, 222, 128, 0.1);
+    color: #4ade80;
+    padding: 4px 8px;
+    font-size: 11px;
+    border-radius: 4px;
+}
+
+.no-data {
+    padding: 40px;
+    text-align: center;
+    color: #64748b;
+}
