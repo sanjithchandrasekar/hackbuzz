@@ -1,7 +1,7 @@
 {
     "version": 2,
     "buildCommand": "npm run build",
-    "outputDirectory": "build",
+    "outputDirectory": "web-dashboard/build",
     "devCommand": "npm start",
     "framework": "create-react-app",
     "rewrites": [
