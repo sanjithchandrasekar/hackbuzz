@@ -13,7 +13,7 @@ const StudentLogin = ({ onLogin, onBack }) => {
         setLoading(true);
 
         try {
-            const response = await fetch(`${API_BASE}/student/login`, {
+            const response = await fetch(`${API_BASE}/student-login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ rollNumber })

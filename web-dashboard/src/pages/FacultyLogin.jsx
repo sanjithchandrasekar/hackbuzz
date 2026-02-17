@@ -15,7 +15,7 @@ const FacultyLogin = ({ onLogin, onBack }) => {
         setError('');
 
         try {
-            const res = await fetch(`${API_BASE}/faculty/login`, {
+            const res = await fetch(`${API_BASE}/faculty-login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name })
