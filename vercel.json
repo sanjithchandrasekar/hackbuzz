@@ -1,10 +1,10 @@
 {
     "version": 2,
     "name": "attendance-system-frontend",
-    "buildCommand": "cd web-dashboard && npm install && npm run build",
-    "outputDirectory": "web-dashboard/build",
-    "devCommand": "cd web-dashboard && npm start",
-    "installCommand": "cd web-dashboard && npm install",
+    "buildCommand": "npm run build",
+    "outputDirectory": "build",
+    "devCommand": "npm start",
+    "installCommand": "npm install",
     "framework": "create-react-app",
     "rewrites": [
         {
