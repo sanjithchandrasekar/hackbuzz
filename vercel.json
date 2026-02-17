@@ -1,6 +1,5 @@
 {
     "version": 2,
-    "name": "attendance-system-frontend",
     "buildCommand": "npm run build",
     "outputDirectory": "build",
     "devCommand": "npm start",

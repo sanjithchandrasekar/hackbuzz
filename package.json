@@ -8,6 +8,6 @@
     "qrcode.react": "^4.2.0"
   },
   "scripts": {
-    "build": "cd web-dashboard && npm run build"
+    "build": "cd web-dashboard && npm install && npm run build"
   }
 }
