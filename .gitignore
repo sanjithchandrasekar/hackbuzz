@@ -69,3 +69,5 @@ ESP32_Beacon/**/*.elf
 # CSV imports (may contain sensitive student data)
 *.csv
 !example.csv
+
+.vercel

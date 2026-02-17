@@ -1,6 +1,13 @@
 {
+  "name": "attendance-system",
+  "version": "1.0.0",
+  "private": true,
   "dependencies": {
     "pg": "^8.18.0",
+    "jsonwebtoken": "^9.1.2",
     "qrcode.react": "^4.2.0"
+  },
+  "scripts": {
+    "build": "cd web-dashboard && npm run build"
   }
 }
