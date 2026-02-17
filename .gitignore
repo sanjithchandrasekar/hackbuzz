@@ -71,3 +71,4 @@ ESP32_Beacon/**/*.elf
 !example.csv
 
 .vercel
+.env*.local
