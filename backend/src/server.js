@@ -50,10 +50,11 @@ app.use(limiter);
 // Database connection pool
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: {
-        rejectUnauthorized: false
-    }
+    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
 });
+
+// Fix for Node.js SSL issues with Supabase
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 // ============================================================================
 // TRIPLE-LOCK SECURITY VALIDATION
