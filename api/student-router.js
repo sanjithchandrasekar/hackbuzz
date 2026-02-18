@@ -29,25 +29,13 @@ async function handleDashboard(req, res, studentId) {
         const student = studentResult.rows[0];
 
         let courses = [];
-        let debugInfo = {};
+        let _dbg = { v: 3 };
         try {
-            // Step A: Raw count check
-            const countResult = await pool.query(
-                `SELECT COUNT(*) as cnt FROM student_enrollment WHERE student_id = $1`,
-                [studentId]
-            );
-            debugInfo.enrollmentCount = parseInt(countResult.rows[0].cnt);
-
-            // Step B: Simple query without JOIN first
-            const simpleResult = await pool.query(
-                `SELECT course_id, total_sessions, attended_sessions, attendance_percentage FROM student_enrollment WHERE student_id = $1`,
-                [studentId]
-            );
-            debugInfo.rawEnrollments = simpleResult.rows;
-
-            // Step C: Full query with course names
+            // Strategy 1: Mirror the faculty router pattern (which is proven to work)
+            // Query enrollment via student table LEFT JOIN
             const coursesResult = await pool.query(`
-                SELECT se.course_id, 
+                SELECT 
+                    se.course_id,
                     COALESCE(c.course_name, se.course_id) as course_name,
                     COALESCE(se.total_sessions, 0) as total_sessions,
                     COALESCE(se.attended_sessions, 0) as attended_sessions,
@@ -55,12 +43,58 @@ async function handleDashboard(req, res, studentId) {
                 FROM student_enrollment se
                 LEFT JOIN courses c ON se.course_id = c.course_id
                 WHERE se.student_id = $1
-                ORDER BY COALESCE(c.course_name, se.course_id)
             `, [studentId]);
             courses = coursesResult.rows;
-        } catch (e) {
-            debugInfo.queryError = e.message;
-            courses = [];
+            _dbg.s1 = courses.length;
+        } catch (e1) {
+            _dbg.e1 = e1.message;
+        }
+
+        // Strategy 2: If strategy 1 found nothing, try querying via students table join
+        if (courses.length === 0) {
+            try {
+                const r2 = await pool.query(`
+                    SELECT 
+                        se.course_id,
+                        COALESCE(c.course_name, se.course_id) as course_name,
+                        COALESCE(se.total_sessions, 0) as total_sessions,
+                        COALESCE(se.attended_sessions, 0) as attended_sessions,
+                        COALESCE(se.attendance_percentage, 0) as attendance_percentage
+                    FROM students s
+                    JOIN student_enrollment se ON s.student_id = se.student_id
+                    LEFT JOIN courses c ON se.course_id = c.course_id
+                    WHERE s.student_id = $1
+                `, [studentId]);
+                courses = r2.rows;
+                _dbg.s2 = courses.length;
+            } catch (e2) {
+                _dbg.e2 = e2.message;
+            }
+        }
+
+        // Strategy 3: If still nothing, try broader lookup (same year/dept/section)
+        if (courses.length === 0 && student.year && student.department && student.section) {
+            try {
+                const r3 = await pool.query(`
+                    SELECT DISTINCT
+                        se.course_id,
+                        COALESCE(c.course_name, se.course_id) as course_name,
+                        MAX(COALESCE(se.total_sessions, 0)) as total_sessions,
+                        0 as attended_sessions,
+                        0 as attendance_percentage
+                    FROM student_enrollment se
+                    JOIN students s2 ON se.student_id = s2.student_id
+                    LEFT JOIN courses c ON se.course_id = c.course_id
+                    WHERE TRIM(UPPER(s2.year)) = TRIM(UPPER($1))
+                      AND TRIM(UPPER(s2.department)) = TRIM(UPPER($2))
+                      AND TRIM(UPPER(s2.section)) = TRIM(UPPER($3))
+                    GROUP BY se.course_id, c.course_name
+                `, [student.year, student.department, student.section]);
+                courses = r3.rows;
+                _dbg.s3 = courses.length;
+            } catch (e3) {
+                _dbg.e3 = e3.message;
+            }
         }
 
         let timetable = {};
@@ -85,7 +119,7 @@ async function handleDashboard(req, res, studentId) {
                 email: student.email, department: student.department, year: student.year,
                 className: student.class_name, section: student.section, rollNumber: student.student_id
             },
-            overallAttendance: parseFloat(overallAttendance), courses, timetable, debugInfo
+            overallAttendance: parseFloat(overallAttendance), courses, timetable, _dbg
         });
     } catch (error) {
         console.error('Dashboard error:', error);
