@@ -66,21 +66,16 @@ export default async (req, res) => {
         }
 
         // ============================================================================
-        // STUDENT LOGIN REDIRECT
+        // STUDENT ROUTES - Delegate ALL to student-router
         // ============================================================================
-        if (path === '/student/login' && req.method === 'POST') {
-            // Delegate to student-login logic
-            const { studentId, otp } = req.body;
-            if (!studentId) {
-                return sendJSON({ success: false, error: 'Student ID required' });
+        if (path.startsWith('/student')) {
+            try {
+                const { default: studentHandler } = await import('./routers/student-router.js');
+                return studentHandler(req, res);
+            } catch (e) {
+                console.error('[STUDENT] Router error:', e.message);
+                return sendJSON({ success: false, error: 'Student router error: ' + e.message }, 500);
             }
-            // Direct validation without OTP for name-based login
-            const { rows } = await pool.query('SELECT student_id, first_name, last_name FROM students WHERE student_id = $1', [studentId]);
-            if (rows.length > 0) {
-                const student = rows[0];
-                return sendJSON({ success: true, student: { studentId: student.student_id, name: `${student.first_name} ${student.last_name}` } });
-            }
-            return sendJSON({ success: false, error: 'Student not found' });
         }
 
         // ============================================================================
@@ -97,22 +92,13 @@ export default async (req, res) => {
         // ============================================================================
         // GENERIC ROUTER DELEGATION
         // ============================================================================
-        // For complex routes, import and delegate to router modules
         if (path.startsWith('/faculty/')) {
             try {
                 const { default: facultyHandler } = await import('./routers/faculty-router.js');
                 return facultyHandler(req, res);
             } catch (e) {
                 console.error('[FACULTY] Router error:', e.message);
-            }
-        }
-
-        if (path.startsWith('/student/')) {
-            try {
-                const { default: studentHandler } = await import('./routers/student-router.js');
-                return studentHandler(req, res);
-            } catch (e) {
-                console.error('[STUDENT] Router error:', e.message);
+                return sendJSON({ success: false, error: 'Faculty router error: ' + e.message }, 500);
             }
         }
 
@@ -122,6 +108,7 @@ export default async (req, res) => {
                 return attendanceHandler(req, res);
             } catch (e) {
                 console.error('[ATTENDANCE] Router error:', e.message);
+                return sendJSON({ success: false, error: 'Attendance router error: ' + e.message }, 500);
             }
         }
 
@@ -131,6 +118,7 @@ export default async (req, res) => {
                 return adminHandler(req, res);
             } catch (e) {
                 console.error('[ADMIN] Router error:', e.message);
+                return sendJSON({ success: false, error: 'Admin router error: ' + e.message }, 500);
             }
         }
 
@@ -140,6 +128,7 @@ export default async (req, res) => {
                 return sessionHandler(req, res);
             } catch (e) {
                 console.error('[SESSION] Router error:', e.message);
+                return sendJSON({ success: false, error: 'Session router error: ' + e.message }, 500);
             }
         }
 
