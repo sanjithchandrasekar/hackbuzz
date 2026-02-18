@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const helmet = require('helmet');
+const compression = require('compression');
 const QRCode = require('qrcode');
 const fs = require('fs');
 const util = require('util');
@@ -37,6 +38,16 @@ app.use(cors({
     credentials: true
 }));
 app.use(helmet());
+app.use(compression());
+
+// Optimize caching for API
+app.use((req, res, next) => {
+    // Cache static-like API responses (like all-students) for 30 seconds
+    if (req.method === 'GET' && req.path.includes('/all-students')) {
+        res.set('Cache-Control', 'public, max-age=30');
+    }
+    next();
+});
 
 // Rate limiting to prevent abuse (relaxed for development)
 const limiter = rateLimit({
@@ -780,7 +791,7 @@ app.get('/api/health', async (req, res) => {
             pool.query('SELECT 1'),
             new Promise((_, reject) => setTimeout(() => reject(new Error('Database query timeout')), 2000))
         ]);
-        
+
         res.status(200).json({
             status: 'healthy',
             timestamp: new Date().toISOString(),
@@ -1026,44 +1037,40 @@ app.get('/api/session/:sessionId/attendance', async (req, res) => {
  */
 app.post('/api/student/login', async (req, res) => {
     let rollNumber = req.body.rollNumber ? req.body.rollNumber.trim().toUpperCase() : null;
-    
+
     if (!rollNumber) return res.status(400).json({ success: false, error: 'Roll Number is required' });
 
     console.log(`[STUDENT LOGIN] Roll No: '${rollNumber}'`);
 
     try {
-        const { rows: students } = await pool.query(
-            'SELECT * FROM students WHERE student_id = $1',
+        // Optimized Single Query Login
+        const { rows } = await pool.query(
+            `SELECT s.*, 
+             NOT EXISTS(SELECT 1 FROM student_enrollment se WHERE se.student_id = s.student_id AND se.status = 'active') as "isFirstTime"
+             FROM students s 
+             WHERE s.student_id = $1`,
             [rollNumber]
         );
 
-        if (students.length === 0) {
+        if (rows.length === 0) {
             console.log(`[LOGIN FAILED] '${rollNumber}' not found.`);
             return res.status(404).json({ success: false, error: 'Student not found' });
         }
 
-        const student = students[0];
-        const fullName = `${student.first_name} ${student.last_name}`.trim();
+        const student = rows[0];
+        const fullName = `${student.first_name || ''} ${student.last_name || ''}`.trim();
         console.log(`[LOGIN SUCCESS] Found: ${fullName}`);
-
-        // Check if student has enrolled in any courses (First time check)
-        const { rows: enrollments } = await pool.query(
-            'SELECT COUNT(*) as count FROM student_enrollment WHERE student_id = $1 AND status = \'active\'',
-            [rollNumber]
-        );
-
-        const isFirstTime = parseInt(enrollments[0].count) === 0;
 
         return res.json({
             success: true,
             student: {
                 studentId: student.student_id,
                 name: fullName,
-                department: student.department,
-                year: student.year,
-                section: student.section
+                department: student.department || 'CSE',
+                year: student.year || 'N/A',
+                section: student.section || 'A'
             },
-            isFirstTime
+            isFirstTime: student.isFirstTime
         });
 
     } catch (error) {
@@ -1203,7 +1210,7 @@ async function initializeDatabase() {
 
             // Create tables only if they don't exist (no data loss)
             console.log('Ensuring required tables exist...');
-            
+
             await client.query(`
                 CREATE TABLE IF NOT EXISTS class_sessions (
                     session_id SERIAL PRIMARY KEY,
@@ -1429,7 +1436,7 @@ async function initializeDatabase() {
                 { id: 'CS314', name: 'SPD', dept: 'CSE', credits: 1 },
                 { id: 'CS315', name: 'COUNS', dept: 'CSE', credits: 0 },
                 { id: 'CS316', name: 'LIB', dept: 'CSE', credits: 0 },
-                
+
                 // Year III CSE Courses
                 { id: 'CS501', name: 'CD', dept: 'CSE', credits: 4 },
                 { id: 'CS502', name: 'Devops', dept: 'CSE', credits: 3 },
@@ -1441,7 +1448,7 @@ async function initializeDatabase() {
                 { id: 'CS508', name: 'PROJ', dept: 'CSE', credits: 4 },
                 { id: 'CS509', name: 'EVS', dept: 'CSE', credits: 0 },
                 { id: 'CS510', name: 'CT Viva Test', dept: 'CSE', credits: 1 },
-                
+
                 // Year IV CSE Courses
                 { id: 'CS701', name: 'SQT', dept: 'CSE', credits: 3 },
                 { id: 'CS702', name: 'CN', dept: 'CSE', credits: 4 },
@@ -1845,13 +1852,13 @@ app.post('/api/faculty/generate-otp', async (req, res) => {
 
         // B. Enforce enrollment for all students in this class
         const { rowCount } = await pool.query(
-            `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage)
-                 SELECT student_id, $1, 0, 0, 0
+            `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
+                 SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
                  FROM students
-                 WHERE TRIM(UPPER(year)) = TRIM(UPPER($2))
-                   AND TRIM(UPPER(department)) = TRIM(UPPER($3))
+                 WHERE TRIM(UPPER(year)) = TRIM(UPPER($2)) 
+                   AND TRIM(UPPER(department)) = TRIM(UPPER($3)) 
                    AND TRIM(UPPER(section)) = TRIM(UPPER($4))
-                 ON CONFLICT (student_id, course_id) DO NOTHING`,
+                 ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
             [courseId, year, department, section]
         );
         console.log(`[OTP] Auto-enrolled ${rowCount} students for ${courseId}`);
@@ -1899,7 +1906,7 @@ app.post('/api/faculty/generate-otp', async (req, res) => {
     }, (strictDuration + 5) * 1000);
 
     console.log(`[OTP] Generated ${otp} for ${courseId}(Session: ${sessionId})`);
-    return res.json({ success: true, otp, duration: strictDuration, expiry });
+    return res.json({ success: true, otp, duration: strictDuration, expiresAt: new Date(expiry).toISOString() });
 });
 
 /**
@@ -1965,9 +1972,9 @@ app.get('/api/attendance/active-session', async (req, res) => {
  */
 app.post('/api/beacon/otp', async (req, res) => {
     const { courseId, location, beaconId } = req.body;
-    
+
     console.log(`[BEACON] Request from ${beaconId} for course ${courseId} at ${location}`);
-    
+
     try {
         // Get latest active session for this course from database
         const { rows: sessions } = await pool.query(
@@ -1980,11 +1987,11 @@ app.post('/api/beacon/otp', async (req, res) => {
              LIMIT 1`,
             [courseId]
         );
-        
+
         if (sessions.length > 0) {
             const session = sessions[0];
             console.log(`[BEACON] Found active session ${session.session_id} with OTP: ${session.otp}`);
-            
+
             return res.json({
                 success: true,
                 otp: session.otp,
@@ -1997,7 +2004,7 @@ app.post('/api/beacon/otp', async (req, res) => {
                 timestamp: new Date().toISOString()
             });
         }
-        
+
         // Fallback: Check in-memory activeOtps
         if (activeOtps[courseId]) {
             const sess = activeOtps[courseId];
@@ -2016,7 +2023,7 @@ app.post('/api/beacon/otp', async (req, res) => {
                 });
             }
         }
-        
+
         console.log(`[BEACON] No active session found for course ${courseId}`);
         return res.json({
             success: false,
@@ -2026,7 +2033,7 @@ app.post('/api/beacon/otp', async (req, res) => {
             location: location,
             timestamp: new Date().toISOString()
         });
-        
+
     } catch (error) {
         console.error('[BEACON] Error:', error);
         return res.status(500).json({
@@ -2310,16 +2317,16 @@ app.get('/api/faculty/class-data', async (req, res) => {
  * GET /api/faculty/subjects
  * Fetch unique subjects for a given Year/Dept/Section based on Timetable
  */
-app.get('/api/faculty/subjects', (req, res) => {
+app.get('/api/faculty/subjects', async (req, res) => {
     const { year, department, section } = req.query;
 
     console.log(`[SUBJECTS] Fetch request: Year=${year}, Dept=${department}, Section=${section}`);
 
-    if (!year || !section) {
+    if (!year || !section || !department) {
         return res.json({ success: true, subjects: [] });
     }
 
-    // Normalize Section
+    // Normalize Section once and reuse for DB + timetable fallback
     let normSection = (section || '').toUpperCase();
     if (normSection.length > 1 && normSection.includes('-')) {
         normSection = normSection.split('-').pop();
@@ -2328,39 +2335,79 @@ app.get('/api/faculty/subjects', (req, res) => {
         if (match) normSection = match[0];
     }
 
-    // Determine Year
-    const yearStr = (year || '').toString().toUpperCase();
-    const isYearIV = (yearStr === 'IV' || yearStr === '4' || yearStr === 'FOURTH' || yearStr.includes('IV') || yearStr.includes('4'));
-    const isYearIII = (yearStr === 'III' || yearStr === '3' || yearStr === 'THIRD' || yearStr.includes('III') || yearStr.includes('3'));
-    const isYearII = (yearStr === 'II' || yearStr === '2' || yearStr.includes('II') || yearStr.includes('2'));
+    try {
+        // Primary: fetch distinct courses for the class from enrollment data
+        const { rows } = await pool.query(
+            `SELECT DISTINCT c.course_id, c.course_name
+                         FROM students s
+                         JOIN student_enrollment se ON se.student_id = s.student_id
+                         JOIN courses c ON c.course_id = se.course_id
+                         WHERE UPPER(s.year) = UPPER($1)
+                             AND UPPER(s.department) = UPPER($2)
+                             AND UPPER(s.section) = UPPER($3)
+                         ORDER BY c.course_name`,
+            [year, department, normSection]
+        );
 
-    console.log(`[SUBJECTS] DEBUG: YearStr='${yearStr}' (IV=${isYearIV}, III=${isYearIII}, II=${isYearII})`);
+        if (rows.length > 0) {
+            console.log(`[SUBJECTS] DB hit: ${rows.length} subjects found for ${year}-${department}-${normSection}`);
+            return res.json({ success: true, subjects: rows });
+        }
 
-    let timetable = null;
+        console.log('[SUBJECTS] DB returned 0; falling back to timetable map');
 
-    if (isYearIV && TIMETABLES_YEAR_IV[normSection]) {
-        console.log(`[SUBJECTS] Using Year IV Timetable for section ${normSection}`);
-        timetable = TIMETABLES_YEAR_IV[normSection];
-    } else if (isYearIII && TIMETABLES_YEAR_III[normSection]) {
-        console.log(`[SUBJECTS] Using Year III Timetable for section ${normSection}`);
-        timetable = TIMETABLES_YEAR_III[normSection];
-    } else if (isYearII && TIMETABLES_YEAR_II[normSection]) {
-        console.log(`[SUBJECTS] Using Year II Timetable for section ${normSection}`);
-        timetable = TIMETABLES_YEAR_II[normSection];
-    } else {
-        console.log(`[SUBJECTS] No Matching Timetable for Year=${yearStr} Section=${normSection}`);
+        // Fallback: existing timetable lookup
+        const yearStr = (year || '').toString().toUpperCase();
+        const isYearIV = (yearStr === 'IV' || yearStr === '4' || yearStr === 'FOURTH' || yearStr.includes('IV') || yearStr.includes('4'));
+        const isYearIII = (yearStr === 'III' || yearStr === '3' || yearStr === 'THIRD' || yearStr.includes('III') || yearStr.includes('3'));
+        const isYearII = (yearStr === 'II' || yearStr === '2' || yearStr.includes('II') || yearStr.includes('2'));
+
+        console.log(`[SUBJECTS] DEBUG (fallback): YearStr='${yearStr}' (IV=${isYearIV}, III=${isYearIII}, II=${isYearII})`);
+
+        let timetable = null;
+
+        if (isYearIV && TIMETABLES_YEAR_IV[normSection]) {
+            console.log(`[SUBJECTS] Using Year IV Timetable for section ${normSection}`);
+            timetable = TIMETABLES_YEAR_IV[normSection];
+        } else if (isYearIII && TIMETABLES_YEAR_III[normSection]) {
+            console.log(`[SUBJECTS] Using Year III Timetable for section ${normSection}`);
+            timetable = TIMETABLES_YEAR_III[normSection];
+        } else if (isYearII && TIMETABLES_YEAR_II[normSection]) {
+            console.log(`[SUBJECTS] Using Year II Timetable for section ${normSection}`);
+            timetable = TIMETABLES_YEAR_II[normSection];
+        } else {
+            console.log(`[SUBJECTS] No Matching Timetable for Year=${yearStr} Section=${normSection}`);
+        }
+
+        if (!timetable) {
+            console.log(`[SUBJECTS] No timetable found for Year=${year}, Section=${normSection}`);
+            return res.json({ success: true, subjects: [] });
+        }
+
+        const uniqueSubjects = [...new Set(Object.values(timetable))].sort();
+        console.log(`[SUBJECTS] Fallback found ${uniqueSubjects.length} subjects: ${uniqueSubjects.join(', ')}`);
+
+        // Try to map timetable names to courses
+        const lookupNames = uniqueSubjects.map(n => n.toUpperCase());
+        const { rows: courseRows } = await pool.query(
+            `SELECT course_id, course_name
+             FROM courses
+             WHERE UPPER(course_name) = ANY($1::text[])
+             ORDER BY course_name`,
+            [lookupNames]
+        );
+
+        if (courseRows.length > 0) {
+            return res.json({ success: true, subjects: courseRows });
+        }
+
+        // If still nothing, return name-only objects so UI can at least show options
+        const nameOnly = uniqueSubjects.map(name => ({ course_id: null, course_name: name }));
+        return res.json({ success: true, subjects: nameOnly });
+    } catch (error) {
+        console.error('[SUBJECTS] Error:', error);
+        return res.status(500).json({ success: false, error: 'Server Error' });
     }
-
-    if (!timetable) {
-        console.log(`[SUBJECTS] No timetable found for Year=${yearStr}, Section=${normSection}`);
-        return res.json({ success: true, subjects: [] });
-    }
-
-    // Extract unique subjects
-    const uniqueSubjects = [...new Set(Object.values(timetable))].sort();
-    console.log(`[SUBJECTS] Found ${uniqueSubjects.length} subjects: ${uniqueSubjects.join(', ')}`);
-
-    return res.json({ success: true, subjects: uniqueSubjects });
 });
 
 /**
@@ -2388,7 +2435,7 @@ app.get('/api/classes', async (req, res) => {
                 END,
                 section
         `);
-        
+
         return res.json({ success: true, classes: rows });
     } catch (error) {
         console.error('[CLASSES] Error:', error);
@@ -2405,7 +2452,7 @@ app.get('/api/classes', async (req, res) => {
 app.get('/api/classes/:year/:section/students', async (req, res) => {
     const { year, section } = req.params;
     const department = req.query.department || 'CSE';
-    
+
     try {
         const { rows } = await pool.query(`
             SELECT 
@@ -2427,9 +2474,9 @@ app.get('/api/classes/:year/:section/students', async (req, res) => {
               END,
               student_id
         `, [year, department, section]);
-        
-        return res.json({ 
-            success: true, 
+
+        return res.json({
+            success: true,
             students: rows,
             count: rows.length,
             class: { year, department, section }
@@ -4486,19 +4533,19 @@ function log(msg) {
 // Start Server
 if (!isVercel) {
     log('=== SERVER STARTING ===');
-    
+
     // Start server FIRST to bind to port (required for Render)
     const PORT = process.env.PORT || 3001;
     log('Starting Express Server...');
     app.listen(PORT, '0.0.0.0', () => {
         log(`🚀 Server running on port ${PORT}`);
     });
-    
+
     // Initialize database in background (don't block server startup)
     initializeDatabase()
         // CSV Import check (skips if file not found)
         .then(() => { log('Checking for CSV Import...'); return runCsvImport(); })
-        
+
         // SEEDING DISABLED - Database already populated with 896 students
         // Uncomment only if you need to re-seed specific sections
         // .then(() => { log('Seeding III-B...'); return runSeedingCseIiiB(); })
@@ -4506,7 +4553,7 @@ if (!isVercel) {
         // .then(() => { log('Seeding II-D...'); return runSeedingCseIiD(); })
         // .then(() => { log('Seeding II-F...'); return runSeedingCseIiF(); })
         // .then(() => { log('Seeding III-A...'); return runSeedingCseIiiA(); })
-        
+
         .then(() => {
             log('✅ Database initialization complete');
         })

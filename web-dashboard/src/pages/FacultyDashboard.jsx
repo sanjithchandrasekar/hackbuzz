@@ -50,6 +50,22 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     const [loading, setLoading] = useState(false);
     const [fetched, setFetched] = useState(false);
     const [error, setError] = useState('');
+    const [serverOffset, setServerOffset] = useState(0);
+
+    // Sync with server time for accurate countdowns
+    useEffect(() => {
+        fetch(`${API_BASE}/health`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.timestamp) {
+                    const serverTime = new Date(data.timestamp).getTime();
+                    const localTime = Date.now();
+                    setServerOffset(serverTime - localTime);
+                    console.log(`[SYNC] Server Offset: ${serverTime - localTime}ms`);
+                }
+            })
+            .catch(err => console.error("Time sync error:", err));
+    }, []);
 
     // OTP State
     const [otp, setOtp] = useState(null);
@@ -58,7 +74,11 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
 
     // Fetch courses on mount
     useEffect(() => {
-        
+        const cached = localStorage.getItem('faculty_courses');
+        if (cached) {
+            setCourses(JSON.parse(cached));
+        }
+
         fetch(`${API_BASE}/courses`)
             .then(res => res.json())
             .then(data => {
@@ -115,7 +135,9 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                         return true;
                     });
 
-                    setCourses(uniqueCourses.sort((a, b) => a.course_name.localeCompare(b.course_name)));
+                    const sorted = uniqueCourses.sort((a, b) => a.course_name.localeCompare(b.course_name));
+                    setCourses(sorted);
+                    localStorage.setItem('faculty_courses', JSON.stringify(sorted));
                 }
             })
             .catch(err => console.error(err));
@@ -128,7 +150,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         // 1. Precise Server Sync (Preferred)
         if (otpExpiry) {
             const updateTimer = () => {
-                const now = Date.now();
+                const now = Date.now() + serverOffset;
                 const remaining = Math.max(0, Math.ceil((otpExpiry - now) / 1000));
                 setOtpTimer(remaining);
 
@@ -156,7 +178,18 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
             }, 1000);
             return () => clearInterval(interval);
         }
-    }, [otp, otpExpiry, otpTimer]);
+    }, [otp, otpExpiry, otpTimer, serverOffset]);
+
+    // Live Polling while OTP is active
+    useEffect(() => {
+        if (!otp) return;
+
+        const pollInterval = setInterval(() => {
+            handleFetch(true); // Silent update
+        }, 3000);
+
+        return () => clearInterval(pollInterval);
+    }, [otp, subject, year, dept, section]);
 
     // Fetch subjects dynamically based on Year/Dept/Section
     useEffect(() => {
@@ -164,18 +197,41 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
             if (year && dept && section) {
                 try {
                     const q = new URLSearchParams({ year, department: dept, section });
-                    
+
                     const res = await fetch(`${API_BASE}/faculty/subjects?${q}`);
                     const data = await res.json();
 
                     if (data.success) {
-                        if (data.subjects.length > 0) {
-                            const allowedNames = new Set(data.subjects);
+                        const subjects = data.subjects || [];
 
-                            // Filter matched courses
+                        // If backend returns course objects (preferred)
+                        if (subjects.length > 0 && subjects[0] && subjects[0].course_id !== undefined) {
+                            // Deduplicate by course_id
+                            const seen = new Set();
+                            const unique = subjects.filter(s => {
+                                const id = s.course_id || s.course_name;
+                                if (seen.has(id)) return false;
+                                seen.add(id);
+                                return true;
+                            }).map(s => ({ course_id: s.course_id || s.course_name, course_name: s.course_name }));
+
+                            // Sort and set
+                            setCourses(unique.sort((a, b) => a.course_name.localeCompare(b.course_name)));
+
+                            // Clear selection if current subject is not in list
+                            if (subject && !unique.find(u => u.course_id === subject)) {
+                                setSubject('');
+                            }
+                        }
+
+                        // Legacy: backend returned plain name strings
+                        else if (subjects.length > 0) {
+                            const allowedNames = new Set(subjects);
+
+                            // Filter matched courses from full list
                             const matched = allCourses.filter(c => allowedNames.has(c.course_name));
 
-                            // Deduplicate
+                            // Deduplicate by name
                             const seen = new Set();
                             const unique = matched.filter(c => {
                                 if (seen.has(c.course_name)) return false;
@@ -185,7 +241,6 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
 
                             setCourses(unique.sort((a, b) => a.course_name.localeCompare(b.course_name)));
 
-                            // Auto-clear subject if invalid
                             if (subject) {
                                 const current = allCourses.find(c => c.course_id === subject);
                                 if (current && !allowedNames.has(current.course_name)) {
@@ -219,7 +274,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         if (!subject) { alert('Please select a Subject first.'); return; }
 
         try {
-            
+
             const res = await fetch(`${API_BASE}/faculty/generate-otp`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -227,26 +282,52 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                     courseId: subject,
                     year: year,
                     department: dept,
-                    section: section
+                    section: section,
+                    facultyId: faculty.id || faculty.facultyId || 'FAC001'
                 })
             });
             const data = await res.json();
             if (data.success) {
                 setOtp(data.otp);
-                setOtpTimer(data.duration);
-                setOtpExpiry(data.expiry); // Save absolute expiry
-                handleFetch(); // Auto-refresh the student list to show incremented sessions
+                const expiryTime = new Date(data.expiresAt).getTime();
+                setOtpExpiry(expiryTime);
+                setOtpTimer(Math.max(0, Math.ceil((expiryTime - Date.now()) / 1000)));
+                handleFetch(); // Auto-refresh the student list
             } else {
                 alert(data.error);
             }
         } catch (e) { alert('Connection Error to Generate OTP'); }
     };
 
-    const handleFetch = async () => {
-        setLoading(true);
-        setFetched(false);
+    const handleManualAttendance = async (rollNo, isChecked) => {
+        if (!isChecked) return; // Currently only supporting marking as present
+        if (!window.confirm(`Mark ${rollNo} as Present manually?`)) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/attendance/manual-mark`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ studentId: rollNo, otp: otp }) // Send current active OTP to identify session
+            });
+            const data = await res.json();
+            if (data.success) {
+                handleFetch(true); // Silent refresh
+            } else {
+                alert('Error: ' + data.error);
+            }
+        } catch (e) {
+            console.error(e);
+            alert('Failed to mark manually');
+        }
+    };
+
+    const handleFetch = async (isSilent = false) => {
+        if (!isSilent) {
+            setLoading(true);
+            setFetched(false);
+            setStudents([]);
+        }
         setError('');
-        setStudents([]);
 
         try {
             // Find ALL matching course IDs for the selected subject (Short Name)
@@ -267,7 +348,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 const p = { year, department: dept, section };
                 if (id) p.courseId = id;
                 const q = new URLSearchParams(p);
-                
+
                 return fetch(`${API_BASE}/faculty/class-data?${q}`).then(r => r.json());
             });
 
@@ -347,7 +428,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         };
 
         const q = new URLSearchParams(params).toString();
-        
+
         window.open(`${API_BASE}/faculty/download-report?${q}`, '_blank');
     };
 
@@ -355,53 +436,41 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         <div className="faculty-dashboard">
             <header className="fd-header">
                 <div>
-                    <h1 style={{ color: 'white', fontSize: 24, margin: 0 }}>👨‍🏫 Faculty Dashboard</h1>
+                    <h1 style={{ color: 'white', fontSize: 24, margin: 0 }}>Faculty Dashboard</h1>
                     <p style={{ color: '#94a3b8', margin: 0 }}>Welcome, {faculty.name}</p>
                 </div>
                 <button onClick={onLogout} className="logout-btn">Logout</button>
             </header>
 
             {/* OTP Section */}
-            <div className="otp-section-container" style={{ textAlign: 'center', marginBottom: 30 }}>
+            <div className="otp-section-container" style={{ textAlign: 'center', marginBottom: 30, padding: '0 10px' }}>
                 {!otp ? (
                     <button
                         onClick={handleGenerateOtp}
+                        className="fetch-btn"
                         style={{
-                            background: subject ? 'linear-gradient(45deg, #ec4899, #8b5cf6)' : '#334155',
+                            background: subject ? 'linear-gradient(135deg, #ec4899, #8b5cf6)' : '#334155',
                             padding: '16px 32px',
                             borderRadius: '50px',
-                            border: 'none',
-                            color: 'white',
                             fontSize: '16px',
-                            fontWeight: 'bold',
-                            cursor: subject ? 'pointer' : 'not-allowed',
-                            boxShadow: subject ? '0 4px 15px rgba(236, 72, 153, 0.4)' : 'none',
-                            transition: 'all 0.3s'
+                            boxShadow: subject ? '0 10px 25px -5px rgba(236, 72, 153, 0.4)' : 'none',
                         }}
                         disabled={!subject}
                     >
-                        {subject ? '⚡ GENERATE ATTENDANCE OTP' : 'Select Subject to Start Session'}
+                        {subject ? 'GENERATE ATTENDANCE OTP' : 'Select Subject to Start Session'}
                     </button>
                 ) : (
-                    <div style={{
-                        background: 'rgba(15, 23, 42, 0.8)',
-                        padding: '25px',
-                        borderRadius: '16px',
-                        border: '2px solid #ec4899',
-                        display: 'inline-block',
-                        minWidth: '300px',
-                        backdropFilter: 'blur(10px)'
-                    }}>
-                        <div style={{ color: '#94a3b8', fontSize: 13, letterSpacing: 1, marginBottom: 10, textTransform: 'uppercase' }}>
+                    <div className="otp-card">
+                        <div style={{ color: '#94a3b8', fontSize: 11, letterSpacing: 2, marginBottom: 10, textTransform: 'uppercase', fontWeight: 700 }}>
                             Session Code ({otpTimer}s)
                         </div>
-                        <div style={{ fontSize: 64, fontWeight: '800', color: '#fff', letterSpacing: 8, fontFamily: 'monospace' }}>
+                        <div className="otp-card-code" style={{ fontSize: 64, fontWeight: '800', color: '#fff', letterSpacing: 8, fontFamily: 'monospace' }}>
                             {otp}
                         </div>
-                        <div style={{ height: 4, background: '#334155', borderRadius: 2, marginTop: 15, overflow: 'hidden' }}>
+                        <div style={{ height: 6, background: '#1e293b', borderRadius: 10, marginTop: 20, overflow: 'hidden' }}>
                             <div style={{
                                 height: '100%',
-                                background: '#ec4899',
+                                background: 'linear-gradient(to right, #ec4899, #8b5cf6)',
                                 width: `${(otpTimer / 10) * 100}%`,
                                 transition: 'width 1s linear'
                             }} />
@@ -413,21 +482,21 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
             <div className="fd-controls">
                 <div className="control-group">
                     <label>Period</label>
-                    <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} style={{ width: '60px' }} />
+                    <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} />
                 </div>
                 <div className="control-group">
                     <label>Year</label>
-                    <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. II" style={{ width: '80px' }} />
+                    <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. II" />
                 </div>
                 <div className="control-group">
                     <label>Dept</label>
-                    <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. CSE" style={{ width: '80px' }} />
+                    <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. CSE" />
                 </div>
                 <div className="control-group">
                     <label>Section</label>
-                    <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. E" style={{ width: '80px' }} />
+                    <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. E" />
                 </div>
-                <div className="control-group" style={{ flex: 2, minWidth: '300px' }}>
+                <div className="control-group wide">
                     <label>Subject (Required for OTP)</label>
                     <select value={subject} onChange={e => setSubject(e.target.value)}>
                         <option value="">-- Select Subject --</option>
@@ -436,87 +505,92 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                         ))}
                     </select>
                 </div>
-                <button className="fetch-btn" onClick={handleFetch} disabled={loading}>
+                <button onClick={handleFetch} className="fetch-btn" disabled={loading}>
                     {loading ? 'Fetching...' : 'Get Class List'}
                 </button>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '0 20px 20px' }}>
-                <button
-                    onClick={() => handleDownload('overall')}
-                    style={{
-                        padding: '10px 20px',
-                        background: '#10b981',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        fontWeight: 'bold'
-                    }}
-                >
-                    📥 Overall Report
+            <div className="report-actions" style={{ marginBottom: 30 }}>
+                <button onClick={() => handleDownload('overall')} className="report-btn btn-overall">
+                    Download Overall Report
                 </button>
-                <button
-                    onClick={() => handleDownload('hourly')}
-                    style={{
-                        padding: '10px 20px',
-                        background: '#3b82f6',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        fontWeight: 'bold',
-                        opacity: subject ? 1 : 0.5,
-                        cursor: subject ? 'pointer' : 'not-allowed'
-                    }}
-                    disabled={!subject}
-                    title={!subject ? "Select a Subject first" : ""}
-                >
-                    📅 Hourly Report
+                <button onClick={() => handleDownload('hourly')} className="report-btn btn-hourly" disabled={!subject} title={!subject ? "Select a Subject first" : ""}>
+                    Download Hourly Report
                 </button>
             </div>
-
-            {error && <div style={{ color: '#ff4d4d', padding: '0 20px 20px' }}>{error}</div>}
 
             <div className="fd-content">
-                {fetched && students.length === 0 && <div className="no-data">No students found matching these criteria.</div>}
-
-                {fetched && students.length > 0 && (
-                    <table className="student-table">
-                        <thead>
-                            <tr>
-                                <th>S.No</th>
-                                <th>Roll No</th>
-                                <th>Name</th>
-                                <th>Sessions (Attended/Total)</th>
-                                <th>Subject Attendance %</th>
-                                <th>Status</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {students.map((s, idx) => (
-                                <tr key={s.rollNo}>
-                                    <td>{idx + 1}</td>
-                                    <td>{s.rollNo}</td>
-                                    <td>{s.name}</td>
-                                    <td>
-                                        {s.percentage !== null ? `${s.attended || 0} / ${s.total || 0}` : '-'}
-                                    </td>
-                                    <td className={getRiskClass(s.percentage)}>
-                                        {s.percentage !== null ? `${s.percentage}%` : 'N/A'}
-                                    </td>
-                                    <td>
-                                        <span className="badge">Active</span>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                {error && <div className="error-msg" style={{ padding: 20, color: '#f87171' }}>{error}</div>}
+                {fetched && students.length === 0 && (
+                    <div className="no-data">No students found matching your filters.</div>
                 )}
-
-                {!fetched && !loading && <div className="no-data">Select filters above to view data. Generate OTP requires a Subject.</div>}
+                {students.length > 0 && (
+                    <div className="table-responsive">
+                        <table className="student-table">
+                            <thead>
+                                <tr>
+                                    <th>Roll No</th>
+                                    <th>Name</th>
+                                    <th>Attendance %</th>
+                                    <th>Sessions (Att/Tot)</th>
+                                    <th>Attendance</th>
+                                    <th>Proximity</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {students.map((s) => {
+                                    const risk = getRiskClass(s.percentage);
+                                    return (
+                                        <tr key={s.rollNo}>
+                                            <td style={{ fontWeight: 600 }}>{s.rollNo}</td>
+                                            <td>{s.name}</td>
+                                            <td className={risk}>
+                                                {s.percentage !== null ? `${Number(s.percentage).toFixed(1)}%` : 'N/A'}
+                                            </td>
+                                            <td style={{ color: '#94a3b8' }}>
+                                                {s.attended} / {s.total}
+                                            </td>
+                                            <td>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                    {otp && (
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={!!s.justCheckedIn}
+                                                            onChange={(e) => handleManualAttendance(s.rollNo, e.target.checked)}
+                                                            style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                                                            title="Manually mark present"
+                                                        />
+                                                    )}
+                                                    {s.justCheckedIn ? (
+                                                        <span className="badge badge-present">PRESENT</span>
+                                                    ) : s.isOnline ? (
+                                                        <span className="badge badge-active">Active</span>
+                                                    ) : (
+                                                        <span className="badge">Inactive</span>
+                                                    )}
+                                                </div>
+                                            </td>
+                                            <td>
+                                                {s.isOnline ? (
+                                                    <span className={`badge badge-prox ${s.proximity === 'Front' ? 'prox-front' : 'prox-back'}`}>
+                                                        {s.proximity || 'Unknown'}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-muted" style={{ fontSize: '12px' }}>Inactive</span>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+                {!fetched && !loading && students.length === 0 && (
+                    <div className="no-data">Select filters and click "Get Class List" to view data.</div>
+                )}
             </div>
-        </div >
+        </div>
     );
 };
 export default FacultyDashboard;
