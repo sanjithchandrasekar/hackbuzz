@@ -140,6 +140,31 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
         return () => clearInterval(refreshInterval);
     }, [student.studentId]);
 
+    // ACTIVE SESSION DETECTION: Poll for faculty-started sessions
+    useEffect(() => {
+        let pollInterval;
+
+        const checkActiveSession = async () => {
+            try {
+                const res = await fetch(`${API_BASE}/attendance/active-session?studentId=${student.studentId}`);
+                const result = await res.json();
+
+                if (result.success && result.session) {
+                    // Active session found - auto-redirect student to attendance marking
+                    console.log('[SESSION] Active session detected:', result.session.courseName);
+                    onMarkAttendance(); // Auto-switch to MarkAttendance page
+                }
+            } catch (err) {
+                console.error('[SESSION] Error checking active session:', err);
+            }
+        };
+
+        // Check every 2 seconds for active sessions (fast detection)
+        pollInterval = setInterval(checkActiveSession, 2000);
+
+        return () => clearInterval(pollInterval);
+    }, [student.studentId, onMarkAttendance]);
+
     // 2. PREMIUM SKELETON LOADER UI
     if (loading && !data) {
         return (
