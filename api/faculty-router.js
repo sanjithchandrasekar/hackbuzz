@@ -57,7 +57,7 @@ async function handleSubjects(req, res) {
         const normSection = normalizeSection(section);
         const yearStr = (year || '').toString().toUpperCase();
 
-        // 1. Try DATABASE Enrollment
+        // 1. Try DATABASE Enrollment for this specific section
         const { rows: enrollRows } = await pool.query(
             `SELECT DISTINCT c.course_id, c.course_name
              FROM student_enrollment se
@@ -93,6 +93,22 @@ async function handleSubjects(req, res) {
                     course_name: r.course_name
                 }))
             });
+        }
+
+        // 3. Try DATABASE: Get courses from ANY section of same year/department
+        const { rows: deptYearRows } = await pool.query(
+            `SELECT DISTINCT c.course_id, c.course_name
+             FROM student_enrollment se
+             JOIN students s ON se.student_id = s.student_id
+             JOIN courses c ON se.course_id = c.course_id
+             WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
+               AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
+             ORDER BY c.course_name`,
+            [year, department]
+        );
+
+        if (deptYearRows.length > 0) {
+            return res.json({ success: true, subjects: deptYearRows });
         }
 
         // 3. Hardcoded Fallback

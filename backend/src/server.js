@@ -2354,6 +2354,25 @@ app.get('/api/faculty/subjects', async (req, res) => {
             return res.json({ success: true, subjects: rows });
         }
 
+        console.log('[SUBJECTS] No enrollment for this section; trying other sections of same year/dept');
+
+        // Secondary: Try to get courses from ANY section of same year/department
+        const { rows: deptYearRows } = await pool.query(
+            `SELECT DISTINCT c.course_id, c.course_name
+                         FROM students s
+                         JOIN student_enrollment se ON se.student_id = s.student_id
+                         JOIN courses c ON c.course_id = se.course_id
+                         WHERE UPPER(s.year) = UPPER($1)
+                             AND UPPER(s.department) = UPPER($2)
+                         ORDER BY c.course_name`,
+            [year, department]
+        );
+
+        if (deptYearRows.length > 0) {
+            console.log(`[SUBJECTS] Found ${deptYearRows.length} subjects for year ${year} dept ${department} from other sections`);
+            return res.json({ success: true, subjects: deptYearRows });
+        }
+
         console.log('[SUBJECTS] DB returned 0; falling back to timetable map');
 
         // Fallback: existing timetable lookup
