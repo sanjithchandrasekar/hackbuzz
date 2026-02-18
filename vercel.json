@@ -4,6 +4,11 @@
     "outputDirectory": "web-dashboard/build",
     "devCommand": "npm start",
     "framework": "create-react-app",
+    "functions": {
+        "api/index.js": {
+            "includeFiles": "api/routers/**"
+        }
+    },
     "build": {
         "env": {
             "CI": "false",
