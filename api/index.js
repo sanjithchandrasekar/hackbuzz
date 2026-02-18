@@ -307,7 +307,72 @@ export default async (req, res) => {
         }
 
         // ============================================================================
-        // GENERIC ROUTER DELEGATION
+        // FACULTY SUBJECTS - INLINE HANDLER
+        // ============================================================================
+        if (path === '/faculty/subjects' && req.method === 'GET') {
+            try {
+                const { year, department, section } = req.query || {};
+
+                if (!year || !department || !section) {
+                    return sendJSON({ success: true, subjects: [] });
+                }
+
+                const normSection = section.toUpperCase().length > 1 
+                    ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
+                    : section.toUpperCase();
+
+                const subjectMap = new Map();
+                const addSubject = (id, name) => {
+                    if (!id && !name) return;
+                    const finalId = id || name;
+                    const finalName = name || id;
+                    const key = finalName.toUpperCase().trim();
+                    const existing = subjectMap.get(key);
+                    if (!existing) {
+                        subjectMap.set(key, { course_id: finalId, course_name: finalName });
+                    } else {
+                        const isNewBetter = (finalId !== finalName) && (existing.course_id === existing.course_name);
+                        if (isNewBetter) {
+                            subjectMap.set(key, { course_id: finalId, course_name: finalName });
+                        }
+                    }
+                };
+
+                // Try database enrollment
+                try {
+                    const { rows } = await pool.query(
+                        `SELECT DISTINCT c.course_id, c.course_name
+                         FROM student_enrollment se
+                         JOIN students s ON se.student_id = s.student_id
+                         JOIN courses c ON se.course_id = c.course_id
+                         WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
+                           AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
+                           AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%')`,
+                        [year, department, normSection]
+                    );
+                    rows.forEach(r => addSubject(r.course_id, r.course_name));
+                } catch (err) { console.error('Enrollment subjects error:', err.message); }
+
+                // Try courses table
+                try {
+                    const { rows } = await pool.query(
+                        `SELECT DISTINCT course_id, course_name FROM courses
+                         WHERE department ILIKE $1 OR department ILIKE $2`,
+                        [department, department.substring(0, 1)]
+                    );
+                    rows.forEach(r => addSubject(r.course_id, r.course_name));
+                } catch (err) { console.error('Courses table error:', err.message); }
+
+                const sortedSubjects = Array.from(subjectMap.values()).sort((a, b) =>
+                    a.course_name.localeCompare(b.course_name)
+                );
+
+                return sendJSON({ success: true, subjects: sortedSubjects });
+            } catch (e) {
+                console.error('[FACULTY SUBJECTS] Error:', e.message);
+                return sendJSON({ success: false, error: e.message }, 500);
+            }
+        }
         // ============================================================================
         if (path.startsWith('/faculty/')) {
             try {
