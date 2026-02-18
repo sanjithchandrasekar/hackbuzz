@@ -29,7 +29,23 @@ async function handleDashboard(req, res, studentId) {
         const student = studentResult.rows[0];
 
         let courses = [];
+        let debugInfo = {};
         try {
+            // Step A: Raw count check
+            const countResult = await pool.query(
+                `SELECT COUNT(*) as cnt FROM student_enrollment WHERE student_id = $1`,
+                [studentId]
+            );
+            debugInfo.enrollmentCount = parseInt(countResult.rows[0].cnt);
+
+            // Step B: Simple query without JOIN first
+            const simpleResult = await pool.query(
+                `SELECT course_id, total_sessions, attended_sessions, attendance_percentage FROM student_enrollment WHERE student_id = $1`,
+                [studentId]
+            );
+            debugInfo.rawEnrollments = simpleResult.rows;
+
+            // Step C: Full query with course names
             const coursesResult = await pool.query(`
                 SELECT se.course_id, 
                     COALESCE(c.course_name, se.course_id) as course_name,
@@ -42,9 +58,8 @@ async function handleDashboard(req, res, studentId) {
                 ORDER BY COALESCE(c.course_name, se.course_id)
             `, [studentId]);
             courses = coursesResult.rows;
-            console.log(`[STUDENT DASH] Found ${courses.length} enrolled courses for ${studentId}:`, courses.map(c => `${c.course_name}(${c.total_sessions}/${c.attended_sessions})`));
         } catch (e) {
-            console.error('[STUDENT DASH] Courses query failed:', e.message);
+            debugInfo.queryError = e.message;
             courses = [];
         }
 
@@ -70,7 +85,7 @@ async function handleDashboard(req, res, studentId) {
                 email: student.email, department: student.department, year: student.year,
                 className: student.class_name, section: student.section, rollNumber: student.student_id
             },
-            overallAttendance: parseFloat(overallAttendance), courses, timetable
+            overallAttendance: parseFloat(overallAttendance), courses, timetable, debugInfo
         });
     } catch (error) {
         console.error('Dashboard error:', error);
