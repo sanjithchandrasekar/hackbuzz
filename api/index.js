@@ -373,6 +373,126 @@ export default async (req, res) => {
                 return sendJSON({ success: false, error: e.message }, 500);
             }
         }
+
+        // ============================================================================
+        // FACULTY CLASS DATA - INLINE HANDLER
+        // ============================================================================
+        if (path === '/faculty/class-data' && req.method === 'GET') {
+            try {
+                const { department, year, section, courseId } = req.query || {};
+
+                if (!year || !section) {
+                    return sendJSON({ success: false, error: 'Year and Section are required' }, 400);
+                }
+
+                const dept = (department || 'CSE').toUpperCase();
+                const yearStr = year.toString().toUpperCase();
+                const sectionStr = section.toUpperCase().length > 1 
+                    ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
+                    : section.toUpperCase();
+
+                // Auto-enroll and sync if courseId present
+                if (courseId) {
+                    try {
+                        const { rows: courseCheck } = await pool.query(
+                            'SELECT course_id FROM courses WHERE course_id = $1',
+                            [courseId]
+                        );
+
+                        if (courseCheck.length === 0) {
+                            await pool.query(
+                                'INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, $3, 3, true)',
+                                [courseId, courseId, dept]
+                            );
+                        }
+
+                        await pool.query(
+                            `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
+                             SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
+                             FROM students
+                             WHERE TRIM(UPPER(year)) = TRIM(UPPER($2))
+                               AND TRIM(UPPER(department)) = TRIM(UPPER($3))
+                               AND TRIM(UPPER(section)) = TRIM(UPPER($4))
+                             ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
+                            [courseId, yearStr, dept, sectionStr]
+                        );
+
+                        const { rows: maxRows } = await pool.query(
+                            `SELECT MAX(se.total_sessions) as maxval
+                             FROM student_enrollment se
+                             JOIN students s ON se.student_id = s.student_id
+                             WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+                               AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
+                               AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
+                               AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
+                            [courseId, yearStr, dept, sectionStr]
+                        );
+
+                        const currentMax = maxRows[0]?.maxval || 0;
+                        if (currentMax > 0) {
+                            await pool.query(
+                                `UPDATE student_enrollment se
+                                 SET total_sessions = $1,
+                                     attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
+                                 FROM students s
+                                 WHERE se.student_id = s.student_id
+                                   AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3))
+                                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($4))
+                                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($5))
+                                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))
+                                   AND se.total_sessions < $7`,
+                                [currentMax, currentMax, courseId, yearStr, dept, sectionStr, currentMax]
+                            );
+                        }
+                    } catch (syncErr) {
+                        console.log('[SYNC] Silent repair failed:', syncErr.message);
+                    }
+                }
+
+                let rows;
+                if (courseId) {
+                    const { rows: r } = await pool.query(`
+                        SELECT 
+                            s.student_id AS "rollNo",
+                            CONCAT(s.first_name, ' ', s.last_name) AS name,
+                            COALESCE(se.attendance_percentage, 0) AS percentage,
+                            COALESCE(se.total_sessions, 0) AS total,
+                            COALESCE(se.attended_sessions, 0) AS attended
+                        FROM students s
+                        LEFT JOIN student_enrollment se ON s.student_id = se.student_id
+                            AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+                        WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($2))
+                          AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
+                          AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
+                        ORDER BY s.student_id ASC`,
+                        [courseId, yearStr, dept, sectionStr]
+                    );
+                    rows = r;
+                } else {
+                    const { rows: r } = await pool.query(`
+                        SELECT 
+                            s.student_id AS "rollNo",
+                            CONCAT(s.first_name, ' ', s.last_name) AS name,
+                            COUNT(DISTINCT se.course_id) AS courseCount,
+                            COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage
+                        FROM students s
+                        LEFT JOIN student_enrollment se ON s.student_id = se.student_id
+                        WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
+                          AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
+                          AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
+                        GROUP BY s.student_id, name
+                        ORDER BY s.student_id ASC`,
+                        [yearStr, dept, sectionStr]
+                    );
+                    rows = r;
+                }
+
+                return sendJSON({ success: true, students: rows });
+            } catch (e) {
+                console.error('[FACULTY CLASS DATA] Error:', e.message);
+                return sendJSON({ success: false, error: e.message }, 500);
+            }
+        }
         // ============================================================================
         if (path.startsWith('/faculty/')) {
             try {
