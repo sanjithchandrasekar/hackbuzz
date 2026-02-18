@@ -1,3 +1,7 @@
+import React, { useState, useEffect } from 'react';
+import './FacultyDashboard.css';
+import API_BASE from '../config/api';
+
 const getShortName = (name) => {
     const n = name ? name.toUpperCase() : '';
     if (n.includes('LAB')) {
@@ -34,9 +38,7 @@ const getShortName = (name) => {
     return name;
 };
 
-import React, { useState, useEffect } from 'react';
-import './FacultyDashboard.css';
-import API_BASE from '../config/api';
+
 
 const FacultyDashboard = ({ faculty, onLogout }) => {
     const [period, setPeriod] = useState('');
