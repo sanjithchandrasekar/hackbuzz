@@ -66,15 +66,115 @@ export default async (req, res) => {
         }
 
         // ============================================================================
-        // STUDENT ROUTES - Delegate ALL to student-router
+        // STUDENT ROUTES - Handle inline to avoid import issues
         // ============================================================================
         if (path.startsWith('/student')) {
+            // /student/login
+            if (path === '/student/login' && req.method === 'POST') {
+                try {
+                    const { rollNumber } = req.body;
+                    if (!rollNumber) return sendJSON({ success: false, error: 'Roll number required' });
+
+                    const { rows } = await pool.query(
+                        `SELECT student_id, first_name, last_name, email, department, year, class_name, section
+                         FROM students WHERE student_id = $1 LIMIT 1`,
+                        [rollNumber]
+                    );
+
+                    if (rows.length === 0) return sendJSON({ success: false, error: 'Student not found' });
+
+                    const student = rows[0];
+                    return sendJSON({
+                        success: true,
+                        student: {
+                            studentId: student.student_id,
+                            name: (student.first_name || '') + ' ' + (student.last_name || ''),
+                            className: student.class_name,
+                            section: student.section,
+                            rollNumber: student.student_id,
+                            department: student.department || 'CSE',
+                            year: student.year || 'N/A'
+                        }
+                    });
+                } catch (e) {
+                    return sendJSON({ success: false, error: 'Student login error: ' + e.message }, 500);
+                }
+            }
+
+            // /student/:studentId/dashboard
+            const match = path.match(/\/student\/([^/]+)\/dashboard/);
+            if (match && match[1]) {
+                try {
+                    const studentId = match[1];
+                    const { rows: studentRows } = await pool.query(
+                        'SELECT student_id, first_name, last_name, email, department, year, class_name, section FROM students WHERE student_id = $1',
+                        [studentId]
+                    );
+
+                    if (studentRows.length === 0) return sendJSON({ success: false, error: 'Student not found' }, 404);
+
+                    const student = studentRows[0];
+
+                    // Compute attendance directly from attendance_records
+                    const { rows: courses } = await pool.query(`
+                        SELECT 
+                            se.course_id,
+                            COALESCE(c.course_name, se.course_id) as course_name,
+                            COALESCE(
+                                (SELECT COUNT(DISTINCT sess.session_id)
+                                 FROM sessions sess
+                                 WHERE UPPER(sess.course_id) = UPPER(se.course_id)
+                                   AND (UPPER(sess.class_name) LIKE '%' || UPPER($1) || '%' OR sess.section = $2)
+                                ), 0
+                            ) as total_sessions,
+                            COALESCE(
+                                (SELECT COUNT(DISTINCT ar.session_id)
+                                 FROM attendance_records ar
+                                 WHERE ar.student_id = $3 AND UPPER(ar.course_id) = UPPER(se.course_id)
+                                ), 0
+                            ) as attended_sessions
+                        FROM student_enrollment se
+                        LEFT JOIN courses c ON se.course_id = c.course_id
+                        WHERE se.student_id = $3
+                    `, [student.year, student.section, studentId]);
+
+                    const coursesData = courses.map(c => {
+                        const total = Number(c.total_sessions) || 0;
+                        const attended = Number(c.attended_sessions) || 0;
+                        const pct = total > 0 ? ((attended / total) * 100).toFixed(2) : 0;
+                        return { ...c, attendance_percentage: Number(pct) };
+                    });
+
+                    const totalSessions = coursesData.reduce((sum, c) => sum + c.total_sessions, 0);
+                    const attendedSessions = coursesData.reduce((sum, c) => sum + c.attended_sessions, 0);
+                    const overallAttendance = totalSessions > 0 ? ((attendedSessions / totalSessions) * 100).toFixed(2) : 0;
+
+                    return sendJSON({
+                        success: true,
+                        student: {
+                            studentId: student.student_id,
+                            name: (student.first_name || '') + ' ' + (student.last_name || ''),
+                            email: student.email,
+                            department: student.department,
+                            year: student.year,
+                            className: student.class_name,
+                            section: student.section
+                        },
+                        overallAttendance: parseFloat(overallAttendance),
+                        courses: coursesData,
+                        timetable: {}
+                    });
+                } catch (e) {
+                    return sendJSON({ success: false, error: 'Dashboard error: ' + e.message }, 500);
+                }
+            }
+
+            // Fallback for other student routes - try to delegate to router
             try {
                 const { default: studentHandler } = await import('../lib_routers/student-router.js');
                 return studentHandler(req, res);
             } catch (e) {
-                console.error('[STUDENT] Router error:', e.message);
-                return sendJSON({ success: false, error: 'Student router error: ' + e.message }, 500);
+                return sendJSON({ success: false, error: 'Student endpoint not found: ' + path }, 404);
             }
         }
 
