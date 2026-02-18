@@ -376,12 +376,12 @@ export default async (req, res) => {
                 };
 
                 // Get timetable for this year/section
-                const yearKey = year.toString().toUpperCase().includes('II') ? 'II' 
+                const yearKey = year.toString().toUpperCase().includes('IV') ? 'IV'
                     : year.toString().toUpperCase().includes('III') ? 'III' 
-                    : year.toString().toUpperCase().includes('IV') ? 'IV' 
-                    : year.toString() === '2' ? 'II'
-                    : year.toString() === '3' ? 'III'
+                    : year.toString().toUpperCase().includes('II') ? 'II' 
                     : year.toString() === '4' ? 'IV'
+                    : year.toString() === '3' ? 'III'
+                    : year.toString() === '2' ? 'II'
                     : 'II';
                 
                 const sectionTimetable = TIMETABLES[yearKey]?.[normSection] || {};
