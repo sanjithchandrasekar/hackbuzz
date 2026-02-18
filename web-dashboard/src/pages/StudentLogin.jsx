@@ -13,7 +13,7 @@ const StudentLogin = ({ onLogin, onBack }) => {
         setLoading(true);
 
         try {
-            const response = await fetch(`${API_BASE}/student-login`, {
+            const response = await fetch(`${API_BASE}/student/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ rollNumber })
@@ -37,7 +37,7 @@ const StudentLogin = ({ onLogin, onBack }) => {
         <div className="student-login-container">
             <div className="student-login-card">
                 <div className="brand-header">
-                    <div className="brand-logo">🎓</div>
+                    <div className="brand-logo"></div>
                     <h2>Student Portal</h2>
                     <p>Access your attendance dashboard</p>
                 </div>
@@ -61,7 +61,7 @@ const StudentLogin = ({ onLogin, onBack }) => {
                     </button>
 
                     <button type="button" className="text-btn" onClick={onBack}>
-                        ← Back to Home
+                        Back to Home
                     </button>
                 </form>
             </div>

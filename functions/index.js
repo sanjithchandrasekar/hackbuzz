@@ -76,16 +76,16 @@ exports.facultyLogin = functions.https.onRequest((req, res) => {
         }
 
         try {
-            const { email, password } = req.body;
+            const { name } = req.body;
 
-            if (!email || !password) {
-                return res.status(400).json({ error: 'Email and password required' });
+            if (!name) {
+                return res.status(400).json({ error: 'Faculty name required' });
             }
 
-            // Query Supabase
+            // Query Supabase by name (case-insensitive)
             const { rows } = await pool.query(
-                'SELECT faculty_id, faculty_name, email FROM faculty WHERE email = $1 LIMIT 1',
-                [email]
+                'SELECT faculty_id, faculty_name, email FROM faculty WHERE LOWER(faculty_name) = LOWER($1) LIMIT 1',
+                [name]
             );
 
             if (rows.length === 0) {

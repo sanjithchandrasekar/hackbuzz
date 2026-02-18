@@ -19,17 +19,44 @@ const MarkAttendance = ({ student, onBack }) => {
 
     // Timer
     const [timeLeft, setTimeLeft] = useState(0);
+    const [serverOffset, setServerOffset] = useState(0);
+
+    // Sync with server time
+    useEffect(() => {
+        fetch(`${API_BASE}/health`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.timestamp) {
+                    const serverTime = new Date(data.timestamp).getTime();
+                    const localTime = Date.now();
+                    setServerOffset(serverTime - localTime);
+                    console.log(`[SYNC-STUDENT] Server Offset: ${serverTime - localTime}ms`);
+                }
+            })
+            .catch(err => console.error("Time sync error:", err));
+    }, []);
 
     // Poll for active session
     useEffect(() => {
         let interval;
         let isMounted = true;
-        
+
         const checkSession = async () => {
             try {
-                const res = await fetch(`${API_BASE}/attendance/active-session?studentId=${student.studentId}`);
+                // Determine Proximity if connected
+                let proximity = 'inactive';
+                if (beaconStage === 'connected') {
+                    // Simple logic: If beaconId contains 'FRONT' or is connected, default to front for demo
+                    // In a real app, this would use RSSI values
+                    proximity = 'Front';
+                    if (window.location.hash.includes('back')) proximity = 'Back'; // URL hack for testing back
+                } else if (beaconStage === 'scanning') {
+                    proximity = 'Seeking...';
+                }
+
+                const res = await fetch(`${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=${proximity}`);
                 const data = await res.json();
-                
+
                 // Only update state if component is still mounted
                 if (isMounted) {
                     if (data.success) {
@@ -40,7 +67,7 @@ const MarkAttendance = ({ student, onBack }) => {
                     }
                     setCheckingSession(false);
                 }
-            } catch (e) { 
+            } catch (e) {
                 if (isMounted) {
                     console.error(e);
                     setCheckingSession(false);
@@ -49,7 +76,7 @@ const MarkAttendance = ({ student, onBack }) => {
         };
 
         checkSession(); // Initial check
-        interval = setInterval(checkSession, 5000); // Poll every 5 seconds (reduced from 1s)
+        interval = setInterval(checkSession, 2000); // Poll every 2 seconds for ultra-fast OTP window
 
         return () => {
             isMounted = false;
@@ -62,7 +89,8 @@ const MarkAttendance = ({ student, onBack }) => {
         if (!currentSession || !currentSession.expiry) return;
 
         const updateTimer = () => {
-            const remaining = Math.max(0, Math.ceil((currentSession.expiry - Date.now()) / 1000));
+            const now = Date.now() + serverOffset;
+            const remaining = Math.max(0, Math.ceil((currentSession.expiry - now) / 1000));
             setTimeLeft(remaining);
             if (remaining <= 0) {
                 setCurrentSession(null); // Auto-clear when time runs out
@@ -97,7 +125,7 @@ const MarkAttendance = ({ student, onBack }) => {
         } catch (error) {
             console.error('Bluetooth Error:', error);
             setBeaconStage('idle');
-            setMessage('❌ Bluetooth Failed: ' + error.message);
+            setMessage('Bluetooth Failed: ' + error.message);
         }
     };
 
@@ -120,7 +148,7 @@ const MarkAttendance = ({ student, onBack }) => {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     studentId: student.studentId,
-                    courseId: currentSession.courseId, // Use detected session
+                    sessionId: currentSession.sessionId, // Corrected parameter
                     otp,
                     beaconId,
                     timestamp: new Date().toISOString()
@@ -130,16 +158,17 @@ const MarkAttendance = ({ student, onBack }) => {
             const data = await res.json();
 
             if (data.success) {
-                setMessage('✅ Attendance Marked Successfully!');
+                setMessage('Attendance Marked Successfully!');
+                localStorage.removeItem(`student_dash_${student.studentId}`); // Force refresh on next view
                 setOtp('');
                 setTimeout(onBack, 2000);
             } else {
-                setMessage('❌ ' + (data.error || 'Invalid OTP'));
+                setMessage(data.error || 'Invalid OTP');
                 setIsError(true);
             }
 
         } catch (err) {
-            setMessage('❌ Connection Error');
+            setMessage('Connection Error');
             setIsError(true);
         } finally {
             setSubmitting(false);
@@ -149,7 +178,7 @@ const MarkAttendance = ({ student, onBack }) => {
     return (
         <div className="attendance-container">
             <button className="back-btn-att" onClick={onBack}>
-                ← Back to Dashboard
+                Back to Dashboard
             </button>
 
             <h2 style={{ marginTop: '40px', color: '#fff', borderLeft: '4px solid #00f2fe', paddingLeft: 10 }}>Mark Attendance</h2>
@@ -161,7 +190,6 @@ const MarkAttendance = ({ student, onBack }) => {
                     </p>
 
                     <div className={`beacon-radar ${beaconStage === 'scanning' ? 'scanning' : ''}`}>
-                        📡
                     </div>
 
                     <div className="beacon-status">
@@ -178,7 +206,7 @@ const MarkAttendance = ({ student, onBack }) => {
                     </button>
 
                     <button onClick={handleBypass} style={{ marginTop: 20, background: 'transparent', border: '1px dashed #555', color: '#777', cursor: 'pointer', padding: 5 }}>
-                        🛠️ Dev Bypass
+                        Dev Bypass
                     </button>
 
                     {message && <div style={{ marginTop: 20, color: '#ff4d4d' }}>{message}</div>}
@@ -186,7 +214,7 @@ const MarkAttendance = ({ student, onBack }) => {
             ) : (
                 <div className="otp-section">
                     <div className="success-banner">
-                        <span>📡 Connected to <strong>{beaconId}</strong></span>
+                        <span>Connected to <strong>{beaconId}</strong></span>
                     </div>
 
                     <form onSubmit={handleSubmit}>
@@ -216,7 +244,7 @@ const MarkAttendance = ({ student, onBack }) => {
                                     textAlign: 'center',
                                     border: '1px dashed #475569'
                                 }}>
-                                    <div>⏳ Waiting for Faculty...</div>
+                                    <div>Waiting for Faculty...</div>
                                     <div style={{ fontSize: 12, marginTop: 5 }}>The session will appear here when Faculty generates OTP.</div>
                                 </div>
                             )}
@@ -274,8 +302,9 @@ const MarkAttendance = ({ student, onBack }) => {
                         </button>
                     </form>
                 </div>
-            )}
-        </div>
+            )
+            }
+        </div >
     );
 };
 export default MarkAttendance;

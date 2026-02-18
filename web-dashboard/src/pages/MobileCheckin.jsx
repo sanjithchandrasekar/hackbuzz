@@ -100,7 +100,7 @@ const MobileCheckin = ({ sessionId, code, hash }) => {
             <div className="checkin-container">
                 {/* Header */}
                 <div className="checkin-header">
-                    <div className="logo">🎓</div>
+                    <div className="logo"></div>
                     <h1>Attendance Check-In</h1>
                 </div>
 
@@ -130,7 +130,7 @@ const MobileCheckin = ({ sessionId, code, hash }) => {
                             onClick={handleCheckIn}
                             disabled={!studentId.trim()}
                         >
-                            ✓ Check In Now
+                            Check In Now
                         </button>
 
                         {message && <p className="error-message">{message}</p>}
@@ -148,7 +148,7 @@ const MobileCheckin = ({ sessionId, code, hash }) => {
                 {/* Success State */}
                 {step === 'success' && (
                     <div className="success-state">
-                        <div className="success-icon">✅</div>
+                        <div className="success-icon"></div>
                         <h2>Check-In Successful!</h2>
                         <p>{message}</p>
                         <p className="time">{new Date().toLocaleTimeString()}</p>
@@ -158,7 +158,7 @@ const MobileCheckin = ({ sessionId, code, hash }) => {
                 {/* Error State */}
                 {step === 'error' && (
                     <div className="error-state">
-                        <div className="error-icon">❌</div>
+                        <div className="error-icon"></div>
                         <h2>Check-In Failed</h2>
                         <p>{message}</p>
                         <button

@@ -24,15 +24,15 @@ export default async (req, res) => {
     }
 
     try {
-        const { email, password } = req.body;
+        const { name } = req.body;
 
-        if (!email || !password) {
-            return res.status(400).json({ error: 'Email and password required' });
+        if (!name) {
+            return res.status(400).json({ error: 'Faculty name required' });
         }
 
         const { rows } = await pool.query(
-            'SELECT faculty_id, faculty_name, email FROM faculty WHERE email = $1 LIMIT 1',
-            [email]
+            'SELECT faculty_id, name, email, department FROM faculty WHERE LOWER(name) = LOWER($1) LIMIT 1',
+            [name]
         );
 
         if (rows.length === 0) {
@@ -47,8 +47,9 @@ export default async (req, res) => {
             token,
             faculty: {
                 facultyId: faculty.faculty_id,
-                name: faculty.faculty_name,
-                email: faculty.email
+                name: faculty.name,
+                email: faculty.email,
+                department: faculty.department
             }
         });
     } catch (error) {

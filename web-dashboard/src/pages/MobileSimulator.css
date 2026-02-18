@@ -13,16 +13,18 @@
 }
 
 .phone-frame {
-    width: 375px;
-    height: 750px;
+    width: 100%;
+    max-width: 375px;
+    height: clamp(600px, 92vh, 812px);
     background: #1a1a2e;
-    border-radius: 50px;
+    border-radius: 40px;
     padding: 12px;
     box-shadow:
         0 0 0 3px #333,
         0 0 0 6px #1a1a1a,
         0 30px 60px rgba(0, 0, 0, 0.5);
     position: relative;
+    margin: 0 auto;
 }
 
 .phone-notch {
@@ -391,6 +393,7 @@
     border: 4px solid #6c63ff;
     border-radius: 50%;
     animation: scan-pulse 1.5s ease-in-out infinite;
+    will-change: transform, opacity;
 }
 
 @keyframes scan-pulse {

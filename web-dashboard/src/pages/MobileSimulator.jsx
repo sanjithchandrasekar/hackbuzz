@@ -6,7 +6,7 @@
 import React, { useState, useMemo } from 'react';
 import './MobileSimulator.css';
 
-const API_BASE = 'http://localhost:3003/api';
+const API_BASE = '/api';
 
 const MobileSimulator = () => {
     const [step, setStep] = useState('login'); // login, home, verifying, success, error
@@ -95,7 +95,7 @@ const MobileSimulator = () => {
         } catch (error) {
             console.log('API error:', error);
             // Demo mode fallback
-            setMessage('✓ Attendance marked successfully! (Demo Mode)');
+            setMessage('Attendance marked successfully! (Demo Mode)');
             setStep('success');
         }
     };
@@ -125,7 +125,7 @@ const MobileSimulator = () => {
                     {/* Login Screen */}
                     {step === 'login' && (
                         <div className="screen login-screen">
-                            <div className="app-logo">🎓</div>
+                            <div className="app-logo"></div>
                             <h1>Attendance</h1>
                             <p>Sign in with your student ID</p>
 
@@ -154,12 +154,12 @@ const MobileSimulator = () => {
                     {step === 'home' && (
                         <div className="screen home-screen">
                             <div className="home-header">
-                                <span className="greeting">Hello, {studentName}! 👋</span>
+                                <span className="greeting">Hello, {studentName}!</span>
                                 <button className="logout-btn" onClick={logout}>Logout</button>
                             </div>
 
                             <div className="scan-card">
-                                <div className="scan-icon">📷</div>
+                                <div className="scan-icon"></div>
                                 <h2>Check In to Class</h2>
                                 <p>Scan the QR code or enter the code from the classroom display</p>
                             </div>
@@ -196,7 +196,7 @@ const MobileSimulator = () => {
                                     onClick={handleCheckIn}
                                     disabled={!sessionCode.trim()}
                                 >
-                                    🔐 Verify & Check In
+                                    Verify & Check In
                                 </button>
                             </div>
 
@@ -208,7 +208,7 @@ const MobileSimulator = () => {
                     {step === 'verifying' && (
                         <div className="screen biometric-screen verifying">
                             <div className="face-scan-animation">
-                                <div className="face-outline">👤</div>
+                                <div className="face-outline"></div>
                                 <div className="scan-ring"></div>
                             </div>
                             <h2>Verifying...</h2>
@@ -219,7 +219,7 @@ const MobileSimulator = () => {
                     {/* Success Screen */}
                     {step === 'success' && (
                         <div className="screen success-screen">
-                            <div className="success-icon">✅</div>
+                            <div className="success-icon"></div>
                             <h2>Check-In Successful!</h2>
                             <p className="success-message">{message}</p>
                             <p className="time-stamp">{new Date().toLocaleTimeString()}</p>
@@ -230,7 +230,7 @@ const MobileSimulator = () => {
                     {/* Error Screen */}
                     {step === 'error' && (
                         <div className="screen error-screen">
-                            <div className="error-icon">❌</div>
+                            <div className="error-icon"></div>
                             <h2>Check-In Failed</h2>
                             <p className="error-message">{message}</p>
                             <button className="primary-btn" onClick={goHome}>Try Again</button>
@@ -242,13 +242,13 @@ const MobileSimulator = () => {
             </div>
 
             <div className="simulator-info">
-                <h3>📱 Mobile App Simulator</h3>
+                <h3>Mobile App Simulator</h3>
                 <p>This simulates what students see on their phones.</p>
                 <div className="info-details">
                     <p><strong>How to test:</strong></p>
                     <ol>
                         <li>Enter Student ID: <code>STU2024001</code></li>
-                        <li>Open Classroom Display → Start a session</li>
+                        <li>Open Classroom Display to start a session</li>
                         <li>Scan QR code (shows: <code>1:ABC12DEF</code>)</li>
                         <li>Enter that code here</li>
                         <li>Click "Verify & Check In"</li>

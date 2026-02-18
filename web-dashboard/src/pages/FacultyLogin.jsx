@@ -7,7 +7,7 @@ const FacultyLogin = ({ onLogin, onBack }) => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
 
-    
+
 
     const handleLogin = async (e) => {
         e.preventDefault();
@@ -53,9 +53,9 @@ const FacultyLogin = ({ onLogin, onBack }) => {
 
     return (
         <div className="faculty-login-container">
-            <button className="back-btn-login" onClick={onBack}>← Back</button>
+            <button className="back-btn-login" onClick={onBack}>Back</button>
             <div className="login-box-faculty">
-                <h2>👨‍🏫 Faculty Portal</h2>
+                <h2>Faculty Portal</h2>
                 <div className="login-subtitle">Sign in with your Name</div>
 
                 <form onSubmit={handleLogin}>
@@ -82,7 +82,7 @@ const FacultyLogin = ({ onLogin, onBack }) => {
                                 onClick={handleForceUpdate}
                                 style={{ cursor: 'pointer', color: '#fbbf24', fontSize: '11px', textDecoration: 'underline' }}
                             >
-                                ⚠️ Name not found? Click to Update Database.
+                                Name not found? Click to Update Database.
                             </span>
                         </div>
                     </div>

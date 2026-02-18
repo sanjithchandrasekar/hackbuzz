@@ -30,8 +30,12 @@ export default async (req, res) => {
             return res.status(400).json({ error: 'Roll number required' });
         }
 
+        // Optimized Single Query Login
         const { rows } = await pool.query(
-            'SELECT student_id, student_name, class_name, section, roll_number FROM students WHERE roll_number = $1 LIMIT 1',
+            `SELECT s.*, 
+             NOT EXISTS(SELECT 1 FROM student_enrollment se WHERE se.student_id = s.student_id AND se.status = 'active') as "isFirstTime"
+             FROM students s 
+             WHERE s.student_id = $1 LIMIT 1`,
             [rollNumber]
         );
 
@@ -40,17 +44,21 @@ export default async (req, res) => {
         }
 
         const student = rows[0];
+
         const token = jwt.sign({ studentId: student.student_id, role: 'student' }, JWT_SECRET);
 
         res.json({
             success: true,
             token,
+            isFirstTime: student.isFirstTime,
             student: {
                 studentId: student.student_id,
-                name: student.student_name,
+                name: (student.first_name || '') + ' ' + (student.last_name || ''),
                 className: student.class_name,
                 section: student.section,
-                rollNumber: student.roll_number
+                rollNumber: student.student_id,
+                department: student.department || 'CSE',
+                year: student.year || 'N/A'
             }
         });
     } catch (error) {

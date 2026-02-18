@@ -11,6 +11,28 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
     const periods = [1, 2, 3, 4, 5, 6, 7];
 
     useEffect(() => {
+        // 1. STALE-WHILE-REVALIDATE: Load cached data first for instant speed
+        const cachedKey = `student_dash_${student.studentId}`;
+        const cachedStr = localStorage.getItem(cachedKey);
+
+        let hasCache = false;
+        if (cachedStr) {
+            try {
+                const parsed = JSON.parse(cachedStr);
+                if (parsed && parsed.data) {
+                    setData(parsed.data);
+                    setSchedule(parsed.schedule || {});
+                    setLoading(false); // We have enough to show the UI
+                    hasCache = true;
+                }
+            } catch (e) { console.error("Cache error", e); }
+        }
+
+        // If no cache, keep loading true to show skeleton
+        if (!hasCache) {
+            setLoading(true);
+        }
+
         const fetchDashboard = async () => {
             try {
                 const res = await fetch(`${API_BASE}/student/${student.studentId}/dashboard`);
@@ -94,9 +116,16 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                     });
 
                     setData({ ...result, courses: finalCourses });
+
+                    // Cache the fresh data
+                    localStorage.setItem(`student_dash_${student.studentId}`, JSON.stringify({
+                        data: { ...result, courses: finalCourses },
+                        schedule: result.timetable || {}
+                    }));
                 } else {
                     setError('Failed to load dashboard');
                 }
+                setLoading(false);
             } catch (err) {
                 setError('Connection error');
             } finally {
@@ -106,15 +135,39 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
         fetchDashboard();
 
-        // Auto-refresh dashboard every 10 seconds to pick up new attendance
-        const refreshInterval = setInterval(fetchDashboard, 10000);
+        // Auto-refresh dashboard every 30 seconds to pick up new attendance
+        const refreshInterval = setInterval(fetchDashboard, 30000);
         return () => clearInterval(refreshInterval);
     }, [student.studentId]);
 
-    if (loading) return <div className="student-loading">Loading Dashboard...</div>;
-    if (error) return <div className="student-error">{error}</div>;
+    // 2. PREMIUM SKELETON LOADER UI
+    if (loading && !data) {
+        return (
+            <div className="student-dashboard skeleton-dashboard">
+                <header className="student-dash-header skeleton-pulse">
+                    <div className="profile-section">
+                        <div className="avatar skeleton-box"></div>
+                        <div className="profile-info">
+                            <div className="skeleton-line" style={{ width: '150px' }}></div>
+                            <div className="skeleton-line" style={{ width: '100px' }}></div>
+                        </div>
+                    </div>
+                </header>
+                <div className="dashboard-content">
+                    <div className="overall-stat-card skeleton-box skeleton-pulse"></div>
+                    <div className="courses-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+                        {[1, 2, 3, 4].map(i => <div key={i} className="course-stat-card skeleton-box skeleton-pulse" style={{ height: '150px' }}></div>)}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
-    const { student: studentInfo, overallAttendance, courses } = data;
+    if (error && !data) return <div className="student-error">{error}</div>;
+
+    const studentInfo = data?.student || student;
+    const overallAttendance = data?.overallAttendance || '0.00';
+    const courses = data?.courses || [];
 
     return (
         <div className="student-dashboard">
@@ -129,25 +182,18 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         <span className="dept-info">{studentInfo.department} • {studentInfo.year} Year • Sec {studentInfo.section}</span>
                     </div>
                 </div>
-                <div className="header-actions" style={{ display: 'flex', gap: '15px' }}>
+                <div className="header-actions">
+                    {loading && data && (
+                        <div className="refresh-indicator">
+                            <span className="refresh-dot"></span>
+                            Updating...
+                        </div>
+                    )}
                     <button
                         className="mark-att-btn"
                         onClick={onMarkAttendance}
-                        style={{
-                            background: 'linear-gradient(45deg, #00f2fe, #4facfe)',
-                            color: '#fff',
-                            border: 'none',
-                            padding: '10px 20px',
-                            borderRadius: '8px',
-                            cursor: 'pointer',
-                            fontWeight: '600',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            boxShadow: '0 4px 15px rgba(0, 242, 254, 0.3)'
-                        }}
                     >
-                        <span>📡</span> Mark Attendance
+                        Mark Attendance
                     </button>
                     <button className="logout-btn" onClick={onLogout}>Logout</button>
                 </div>
@@ -176,8 +222,8 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                     </div>
                     <div className="status-message">
                         {parseFloat(overallAttendance) < 75
-                            ? <span className="danger">⚠️ Attendance is critically low!</span>
-                            : <span className="success">✨ You're doing great!</span>}
+                            ? <span className="danger">Attendance is critically low!</span>
+                            : <span className="success">You're doing great!</span>}
                     </div>
                 </div>
 

@@ -6,11 +6,31 @@
     "framework": "create-react-app",
     "rewrites": [
         {
-            "source": "/api/(.*)",
-            "destination": "/api/$1"
+            "source": "/api/student/login",
+            "destination": "/api/student-login"
         },
         {
-            "source": "/(.*)",
+            "source": "/api/student/:path+",
+            "destination": "/api/student-router"
+        },
+        {
+            "source": "/api/faculty/:path+",
+            "destination": "/api/faculty-router"
+        },
+        {
+            "source": "/api/attendance/:path+",
+            "destination": "/api/attendance-router"
+        },
+        {
+            "source": "/api/admin/:path+",
+            "destination": "/api/admin-router"
+        },
+        {
+            "source": "/api/session/:path+",
+            "destination": "/api/session-router"
+        },
+        {
+            "source": "/((?!api/).*)",
             "destination": "/index.html"
         }
     ],

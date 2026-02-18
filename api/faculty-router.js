@@ -245,14 +245,27 @@ async function handleClassData(req, res) {
         // Auto-enroll and sync if courseId present
         if (courseId) {
             try {
+                // Ensure course exists first
+                const { rows: courseCheck } = await pool.query(
+                    'SELECT course_id FROM courses WHERE course_id = $1',
+                    [courseId]
+                );
+                
+                if (courseCheck.length === 0) {
+                    await pool.query(
+                        'INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, $3, 3, true)',
+                        [courseId, courseId, dept]
+                    );
+                }
+
                 await pool.query(
-                    `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage)
-                     SELECT student_id, $1, 0, 0, 0
+                    `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
+                     SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
                      FROM students
                      WHERE TRIM(UPPER(year)) = TRIM(UPPER($2))
                        AND TRIM(UPPER(department)) = TRIM(UPPER($3))
                        AND TRIM(UPPER(section)) = TRIM(UPPER($4))
-                     ON CONFLICT (student_id, course_id) DO NOTHING`,
+                     ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
                     [courseId, yearStr, dept, sectionStr]
                 );
 
@@ -294,17 +307,7 @@ async function handleClassData(req, res) {
                 CONCAT(s.first_name, ' ', s.last_name) AS name,
                 COALESCE(se.attendance_percentage, 0) AS percentage,
                 COALESCE(se.total_sessions, 0) AS total,
-                COALESCE(se.attended_sessions, 0) AS attended,
-                EXISTS(
-                    SELECT 1 FROM attendance_records AR
-                    JOIN sessions sess ON AR.session_id = sess.session_id
-                    WHERE AR.student_id = s.student_id 
-                    AND sess.course_id = $1
-                    AND sess.status = 'active'
-                    AND sess.expires_at > NOW() - INTERVAL '15 minutes'
-                ) as "justCheckedIn",
-                (s.updated_at > NOW() - INTERVAL '2 minutes') as "isOnline",
-                s.proximity
+                COALESCE(se.attended_sessions, 0) AS attended
             FROM students s
             LEFT JOIN student_enrollment se ON s.student_id = se.student_id
                 AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
@@ -318,10 +321,7 @@ async function handleClassData(req, res) {
                 CONCAT(s.first_name, ' ', s.last_name) AS name,
                 NULL AS percentage,
                 0 AS total,
-                0 AS attended,
-                FALSE as "justCheckedIn",
-                (s.updated_at > NOW() - INTERVAL '2 minutes') as "isOnline",
-                s.proximity
+                0 AS attended
             FROM students s
             WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
               AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
@@ -331,21 +331,8 @@ async function handleClassData(req, res) {
 
         const params = courseId ? [courseId, yearStr, dept, sectionStr] : [yearStr, dept, sectionStr];
 
-        let rows;
-        try {
-            const result = await pool.query(query, params);
-            rows = result.rows;
-        } catch (err) {
-            // Auto-migration for missing column
-            if (err.message && err.message.includes('proximity')) {
-                console.log('Auto-migrating: Adding proximity column to students table...');
-                await pool.query("ALTER TABLE students ADD COLUMN IF NOT EXISTS proximity VARCHAR(20) DEFAULT 'unknown'");
-                const retryResult = await pool.query(query, params);
-                rows = retryResult.rows;
-            } else {
-                throw err;
-            }
-        }
+        const result = await pool.query(query, params);
+        const rows = result.rows;
 
         return res.json({ success: true, students: rows });
     } catch (error) {

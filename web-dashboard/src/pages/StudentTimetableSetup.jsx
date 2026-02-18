@@ -196,7 +196,7 @@ const StudentTimetableSetup = ({ student, onComplete }) => {
         <div className="timetable-setup-container">
             <div className="setup-card">
                 <div className="setup-header">
-                    <h2>📅 Set Up Your Timetable</h2>
+                    <h2>Set Up Your Timetable</h2>
                     <p>Select a subject (Brush) and click on the Grid slots to assign it.</p>
                 </div>
 
@@ -211,7 +211,7 @@ const StudentTimetableSetup = ({ student, onComplete }) => {
                             onClick={() => toggleCourse(course.course_id)}
                         >
                             <div className="selection-indicator">
-                                {activePaintCourse === course.course_id ? '🖊️ Painting' : (selectedCourses.includes(course.course_id) ? 'Selected' : 'Select')}
+                                {activePaintCourse === course.course_id ? 'Painting' : (selectedCourses.includes(course.course_id) ? 'Selected' : 'Select')}
                             </div>
                             <h3>{course.course_name}</h3>
                             <div className="course-meta">
@@ -302,7 +302,7 @@ const StudentTimetableSetup = ({ student, onComplete }) => {
                         {selectedCourses.length} courses selected
                     </div>
                     <button className="save-btn" onClick={handleSave} disabled={saving || selectedCourses.length === 0}>
-                        {saving ? 'Saving...' : 'Save & Continue →'}
+                        {saving ? 'Saving...' : 'Save & Continue'}
                     </button>
                 </div>
             </div>

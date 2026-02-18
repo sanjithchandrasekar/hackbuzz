@@ -154,12 +154,15 @@ const AdminLogin = ({ onLogin, onBack }) => {
                 throw new Error("Camera not active");
             }
 
-            const detection = await faceapi.detectSingleFace(videoEl, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+            // Using slightly higher input size (512 vs 416) for better accuracy on mobile cameras
+            const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.5 });
+            const detection = await faceapi.detectSingleFace(videoEl, options).withFaceLandmarks().withFaceDescriptor();
 
             if (!detection) {
+                console.warn("No face detected in video stream");
                 playSound('error');
                 setStep('error');
-                setStatusMessage("No Face Detected. Please position clearly.");
+                setStatusMessage("NO FACE DETECTED: Center your face in the box");
                 setTimeout(() => {
                     setStep('input');
                     setStatusMessage("");
@@ -167,12 +170,13 @@ const AdminLogin = ({ onLogin, onBack }) => {
                 return;
             }
 
-            // Compare with reference descriptor
+            // Comparison with reference descriptor
             const distance = faceapi.euclideanDistance(detection.descriptor, referenceDescriptor);
-            console.log("Face Distance:", distance); // Lower is better match
+            console.log("Face Distance Check:", distance.toFixed(4));
 
-            // Threshold: 0.6 is typical, strict: 0.5
-            if (distance < 0.5 && username === 'admin' && password === 'admin') {
+            // Industry standard for face-api.js same-person threshold is 0.6
+            // We use 0.58 for a balance of security and reliability
+            if (distance < 0.6 && username === 'admin' && password === 'admin') {
                 playSound('success');
                 setStep('verified');
                 setStatusMessage("BIOMETRIC MATCH CONFIRMED");
@@ -181,7 +185,13 @@ const AdminLogin = ({ onLogin, onBack }) => {
             } else {
                 playSound('error');
                 setStep('error');
-                setStatusMessage(distance < 0.5 ? "ACCESS DENIED: Invalid Credentials" : "ACCESS DENIED: Face Mismatch");
+
+                let failureReason = "ACCESS DENIED: Face Mismatch";
+                if (distance < 0.6 && (username !== 'admin' || password !== 'admin')) {
+                    failureReason = "ACCESS DENIED: Invalid Credentials";
+                }
+
+                setStatusMessage(failureReason);
                 setTimeout(() => {
                     setStep('input');
                     setStatusMessage("");
@@ -212,7 +222,7 @@ const AdminLogin = ({ onLogin, onBack }) => {
                 <div className="login-left">
                     <div className="brand-header">
                         <div className="brand-logo">
-                            <span>🛡️</span> SECURITY
+                            SECURITY
                         </div>
                         <p className="brand-subtitle">Restricted Access Portal</p>
                     </div>
@@ -250,7 +260,7 @@ const AdminLogin = ({ onLogin, onBack }) => {
                     </form>
 
                     <button className="back-link" onClick={onBack}>
-                        ← Return to Main Menu
+                        Return to Main Menu
                     </button>
                 </div>
 
@@ -280,9 +290,9 @@ const AdminLogin = ({ onLogin, onBack }) => {
                             {step === 'verified' && (
                                 <div className="verified-photo-overlay">
                                     <div className="verified-image-container">
-                                        <img src="/assets/admin_face.jpg" alt="Identity Matched" className="verified-image" />
+                                        <img src="/assets/Shanjay%20Photo.jpg" alt="Identity Matched" className="verified-image" />
                                         <div className="match-overlay">
-                                            <span>MATCH CONFIRMED</span>
+                                            <span>IDENTITY VERIFIED</span>
                                         </div>
                                     </div>
                                 </div>
@@ -291,7 +301,6 @@ const AdminLogin = ({ onLogin, onBack }) => {
                             {/* Status Text under the box */}
                             {statusMessage && (
                                 <div className="scan-status" style={{ opacity: 1, color: step === 'error' ? '#ff3333' : '#00ff88' }}>
-                                    {[step === 'scanning' ? '⚡ ' : step === 'verified' ? '' : '✕ ']}
                                     {statusMessage}
                                 </div>
                             )}

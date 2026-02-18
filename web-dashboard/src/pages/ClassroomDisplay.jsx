@@ -6,8 +6,9 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import './ClassroomDisplay.css';
+import { API_BASE_URL } from '../config/api';
 
-const API_BASE = 'http://localhost:3003/api';
+const API_BASE = API_BASE_URL;
 
 const ClassroomDisplay = () => {
     const [sessions, setSessions] = useState([]);
@@ -33,7 +34,7 @@ const ClassroomDisplay = () => {
 
     const fetchTodaySessions = async () => {
         try {
-            const res = await fetch(`${API_BASE}/sessions/today`);
+            const res = await fetch(`${API_BASE}/session/today`);
             const data = await res.json();
             if (data.sessions && data.sessions.length > 0) {
                 setSessions(data.sessions);
@@ -189,7 +190,7 @@ const ClassroomDisplay = () => {
         return (
             <div className="classroom-display setup-mode">
                 <div className="header">
-                    <h1>🎓 Attendance System</h1>
+                    <h1>Attendance System</h1>
                     <p className="subtitle">Select a class session to begin attendance</p>
                     <div className="current-time">
                         {currentTime.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
@@ -201,19 +202,19 @@ const ClassroomDisplay = () => {
                 <div className="sessions-grid">
                     {sessions.map(session => (
                         <div key={session.session_id} className="session-card" onClick={() => startAttendance(session)}>
-                            <div className="session-icon">📚</div>
+                            <div className="session-icon"></div>
                             <h3>{session.course_name}</h3>
                             <p className="session-time">
                                 {formatTime(session.start_time)} - {formatTime(session.end_time)}
                             </p>
-                            <p className="session-location">📍 {session.location || 'Room TBD'}</p>
+                            <p className="session-location">Location: {session.location || 'Room TBD'}</p>
                             <button className="start-btn">Start Attendance</button>
                         </div>
                     ))}
                 </div>
 
                 <div className="demo-note">
-                    <p>💡 <strong>Virtual Beacon Mode:</strong> Your laptop broadcasts the attendance code. Students scan the QR code to check in.</p>
+                    <p><strong>Virtual Beacon Mode:</strong> Your laptop broadcasts the attendance code. Students scan the QR code to check in.</p>
                 </div>
             </div>
         );
@@ -267,7 +268,7 @@ const ClassroomDisplay = () => {
                 </div>
 
                 <div className="instructions">
-                    <h2>📱 Check In Now</h2>
+                    <h2>Check In Now</h2>
                     <ol>
                         <li>Open the Attendance App on your phone</li>
                         <li>Scan this QR code <strong>OR</strong></li>

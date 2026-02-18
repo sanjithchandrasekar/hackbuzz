@@ -45,6 +45,27 @@ body {
   text-transform: uppercase;
   letter-spacing: 2px;
   text-shadow: 0 0 10px rgba(255, 204, 0, 0.2);
+  margin: 0;
+}
+
+.back-home-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font-heading);
+  font-size: 13px;
+  margin-bottom: 12px;
+  display: inline-block;
+  transition: all 0.3s ease;
+}
+
+.back-home-btn:hover {
+  background: rgba(255, 204, 0, 0.1);
+  color: var(--primary-gold);
+  border-color: var(--primary-gold);
 }
 
 .header-nav {
@@ -113,8 +134,20 @@ body {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(2, 1fr);
   gap: 24px;
+}
+
+@media (min-width: 1024px) {
+  .form-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .form-group {
@@ -182,4 +215,55 @@ body {
   margin-bottom: 30px;
   border-left: 4px solid var(--primary-gold);
   padding-left: 15px;
+}
+
+/* Mobile Responsiveness */
+@media (max-width: 768px) {
+  .dashboard {
+    padding: 20px 10px;
+    padding-top: 80px;
+    /* Space for the fixed back button if needed */
+  }
+
+  .dashboard-header {
+    flex-direction: column;
+    gap: 20px;
+    align-items: flex-start;
+    padding-bottom: 30px;
+  }
+
+  .header-title h1 {
+    font-size: 28px;
+    line-height: 1.2;
+  }
+
+  .header-nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .nav-btn {
+    padding: 10px 5px;
+    font-size: 14px;
+    text-align: center;
+    width: 100%;
+  }
+
+  .form-container {
+    padding: 24px 15px;
+  }
+
+  .page-title {
+    font-size: 20px;
+    margin-bottom: 20px;
+  }
+}
+
+/* Extra small devices */
+@media (max-width: 400px) {
+  .header-nav {
+    grid-template-columns: 1fr;
+  }
 }

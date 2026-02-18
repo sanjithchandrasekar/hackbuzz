@@ -9,6 +9,9 @@ const StudentDatabase = () => {
     const [yearFilter, setYearFilter] = useState('ALL');
     const [deptFilter, setDeptFilter] = useState('ALL');
     const [secFilter, setSecFilter] = useState('ALL');
+    const [error, setError] = useState(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const rowsPerPage = 50;
 
     useEffect(() => {
         fetchStudents();
@@ -16,11 +19,14 @@ const StudentDatabase = () => {
 
     const fetchStudents = async () => {
         try {
-            
             const res = await fetch(`${API_BASE}/admin/all-students`);
+            if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
             const result = await res.json();
-            if (result.success) {
+            console.log("Database Fetch Result:", result);
+            if (result.success && Array.isArray(result.students)) {
                 setStudents(result.students);
+            } else {
+                setError(result.error || "Failed to fetch student list");
             }
         } catch (e) {
             console.error('Error fetching students:', e);
@@ -29,28 +35,54 @@ const StudentDatabase = () => {
         }
     };
 
-    const getFilteredStudents = () => {
+    const filtered = React.useMemo(() => {
+        if (!Array.isArray(students)) return [];
+        setCurrentPage(1); // Reset to page 1 on search/filter change
         return students.filter(s => {
-            const matchesSearch = s.student_id.toLowerCase().includes(search.toLowerCase()) ||
-                ((s.first_name + ' ' + s.last_name).toLowerCase().includes(search.toLowerCase()));
+            if (!s) return false;
+            const rollNo = (s.student_id || '').toLowerCase();
+            const fullName = `${s.first_name || ''} ${s.last_name || ''}`.toLowerCase();
+            const searchLower = search.toLowerCase();
+
+            const matchesSearch = rollNo.includes(searchLower) || fullName.includes(searchLower);
             const matchesYear = yearFilter === 'ALL' || s.year === yearFilter;
             const matchesDept = deptFilter === 'ALL' || s.department === deptFilter;
             const matchesSec = secFilter === 'ALL' || s.section === secFilter;
             return matchesSearch && matchesYear && matchesDept && matchesSec;
         });
-    };
+    }, [students, search, yearFilter, deptFilter, secFilter]);
 
-    const uniqueYears = [...new Set(students.map(s => s.year))].sort();
-    const uniqueDepts = [...new Set(students.map(s => s.department))].sort();
-    const uniqueSecs = [...new Set(students.map(s => s.section))].sort();
+    const paginatedStudents = React.useMemo(() => {
+        const startIndex = (currentPage - 1) * rowsPerPage;
+        return filtered.slice(startIndex, startIndex + rowsPerPage);
+    }, [filtered, currentPage]);
 
-    const filtered = getFilteredStudents();
+    const totalPages = Math.ceil(filtered.length / rowsPerPage);
+
+    const uniqueYears = React.useMemo(() => [...new Set((students || []).map(s => s?.year).filter(Boolean))].sort(), [students]);
+    const uniqueDepts = React.useMemo(() => [...new Set((students || []).map(s => s?.department).filter(Boolean))].sort(), [students]);
+    const uniqueSecs = React.useMemo(() => [...new Set((students || []).map(s => s?.section).filter(Boolean))].sort(), [students]);
 
     return (
         <div style={{ padding: '20px', color: '#fff', maxWidth: '1200px', margin: '0 auto' }}>
             <h2 style={{ marginBottom: '20px', textAlign: 'center', color: '#4facfe' }}>
                 Full Student Database
             </h2>
+
+            {/* Error Message */}
+            {error && (
+                <div style={{
+                    padding: '15px',
+                    background: 'rgba(255, 0, 0, 0.1)',
+                    border: '1px solid rgba(255, 0, 0, 0.3)',
+                    color: '#ff4d4d',
+                    borderRadius: '10px',
+                    marginBottom: '20px',
+                    textAlign: 'center'
+                }}>
+                    Error: {error}
+                </div>
+            )}
 
             {/* Controls */}
             <div style={{
@@ -97,10 +129,10 @@ const StudentDatabase = () => {
                     <tbody>
                         {loading ? (
                             <tr><td colSpan="6" style={{ padding: '20px', textAlign: 'center' }}>Loading...</td></tr>
-                        ) : filtered.length === 0 ? (
+                        ) : paginatedStudents.length === 0 ? (
                             <tr><td colSpan="6" style={{ padding: '20px', textAlign: 'center' }}>No students found.</td></tr>
                         ) : (
-                            filtered.map((s, idx) => (
+                            paginatedStudents.map((s, idx) => (
                                 <tr key={s.student_id} style={{ background: idx % 2 === 0 ? 'rgba(255,255,255,0.02)' : 'transparent' }}>
                                     <td style={tdStyle}>{s.student_id}</td>
                                     <td style={tdStyle}>{s.first_name} {s.last_name}</td>
@@ -114,6 +146,25 @@ const StudentDatabase = () => {
                     </tbody>
                 </table>
             </div>
+
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+                <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '20px' }}>
+                    <button
+                        disabled={currentPage === 1}
+                        onClick={() => setCurrentPage(p => p - 1)}
+                        style={pageBtnStyle}
+                    >Previous</button>
+                    <span style={{ alignSelf: 'center', color: '#888' }}>
+                        Page {currentPage} of {totalPages}
+                    </span>
+                    <button
+                        disabled={currentPage === totalPages}
+                        onClick={() => setCurrentPage(p => p + 1)}
+                        style={pageBtnStyle}
+                    >Next</button>
+                </div>
+            )}
         </div>
     );
 };
@@ -128,6 +179,15 @@ const thStyle = {
 
 const tdStyle = {
     padding: '12px 15px', borderBottom: '1px solid #222', fontSize: '0.95rem'
+};
+
+const pageBtnStyle = {
+    padding: '8px 16px',
+    background: '#333',
+    color: 'white',
+    border: '1px solid #444',
+    borderRadius: '5px',
+    cursor: 'pointer'
 };
 
 export default StudentDatabase;

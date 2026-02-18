@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import './Dashboard.css';
 import CreateStudent from './CreateStudent';
 import CreateFaculty from './CreateFaculty';
-import StudentDatabase from './StudentDatabase';
 
 const Dashboard = ({ onNavigate }) => {
     // Current active tab - defaults to 'student' creation as requested
@@ -13,6 +12,9 @@ const Dashboard = ({ onNavigate }) => {
             {/* Header with Navigation */}
             <header className="dashboard-header">
                 <div className="header-title">
+                    <button className="back-home-btn" onClick={() => onNavigate('home')}>
+                        ← Back to Home
+                    </button>
                     <h1>Admin Console</h1>
                 </div>
                 <div className="header-nav">
@@ -28,12 +30,6 @@ const Dashboard = ({ onNavigate }) => {
                     >
                         New Faculty
                     </button>
-                    <button
-                        className={`nav-btn ${activeTab === 'database' ? 'active' : ''}`}
-                        onClick={() => setActiveTab('database')}
-                    >
-                        View Database
-                    </button>
                 </div>
             </header>
 
@@ -41,7 +37,6 @@ const Dashboard = ({ onNavigate }) => {
             <main className="dashboard-content">
                 {activeTab === 'student' && <CreateStudent />}
                 {activeTab === 'faculty' && <CreateFaculty />}
-                {activeTab === 'database' && <StudentDatabase />}
             </main>
         </div>
     );
