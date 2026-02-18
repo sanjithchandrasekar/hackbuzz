@@ -11,6 +11,9 @@ const pool = new Pool({
     ssl: { rejectUnauthorized: false }
 });
 
+// In-memory tracking of active students for real-time Faculty Dashboard
+let activeStudents = {};
+
 export default async (req, res) => {
     // Enable CORS
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -42,9 +45,78 @@ export default async (req, res) => {
 
     try {
         const path = req.url.split('?')[0].replace('/api', '');
+        const queryString = req.url.split('?')[1] || '';
+        const queryParams = new URLSearchParams(queryString);
+        // Convert URLSearchParams to object for easier access
+        const params = {};
+        for (const [key, value] of queryParams) {
+            params[key] = value;
+        }
 
         // ============================================================================
-        // HEALTH CHECK
+        // DEBUG: View active sessions table
+        // ============================================================================
+        if (path === '/debug/active-sessions' && req.method === 'GET') {
+            try {
+                await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
+                    student_id VARCHAR(50) PRIMARY KEY,
+                    proximity VARCHAR(50) DEFAULT 'Unknown',
+                    last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )`);
+                
+                const { rows } = await pool.query(`
+                    SELECT student_id, proximity, last_heartbeat,
+                           EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) as age_seconds
+                    FROM active_sessions
+                    ORDER BY last_heartbeat DESC
+                `);
+                return sendJSON({ success: true, count: rows.length, sessions: rows });
+            } catch (err) {
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
+        // DEBUG: Test the JOIN query
+        // ============================================================================
+        if (path === '/debug/test-join' && req.method === 'GET') {
+            try {
+                await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
+                    student_id VARCHAR(50) PRIMARY KEY,
+                    proximity VARCHAR(50) DEFAULT 'Unknown',
+                    last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )`);
+                
+                const courseId = 'CS301';
+                const yearStr = 'II';
+                const dept = 'CSE';
+                const sectionStr = 'A';
+                
+                const { rows } = await pool.query(`
+                    SELECT 
+                        s.student_id AS "rollNo",
+                        CONCAT(s.first_name, ' ', s.last_name) AS name,
+                        COALESCE(se.attendance_percentage, 0) AS percentage,
+                        CASE WHEN ash.student_id IS NOT NULL 
+                             AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 300
+                             THEN true ELSE false END AS "isOnline",
+                        COALESCE(ash.proximity, 'Unknown') AS proximity
+                    FROM students s
+                    LEFT JOIN student_enrollment se ON s.student_id = se.student_id
+                        AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+                    LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
+                    WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($2))
+                      AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
+                      AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
+                    ORDER BY s.student_id ASC LIMIT 10`,
+                    [courseId, yearStr, dept, sectionStr]
+                );
+                
+                return sendJSON({ success: true, sampleRows: rows });
+            } catch (err) {
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
         // ============================================================================
         if (path === '/health' || path === '/') {
             return sendJSON({ success: true, timestamp: new Date().toISOString() });
@@ -63,6 +135,60 @@ export default async (req, res) => {
                 'SELECT DISTINCT year, department, section FROM students WHERE year IS NOT NULL ORDER BY year, department, section'
             );
             return sendJSON({ success: true, classes: rows });
+        }
+
+        // ============================================================================
+        // ATTENDANCE ACTIVE SESSION & PROXIMITY TRACKING (Ultra-fast <500ms)
+        // ============================================================================
+        if (path === '/attendance/active-session' && req.method === 'GET') {
+            const { studentId, proximity, isOnline } = params;
+
+            try {
+                // IMMEDIATE RESPONSE: Return before any database operations complete
+                // This ensures frontend gets response within <500ms
+                const response = { success: true, session: null };
+
+                // Fire-and-forget: Process heartbeat asynchronously WITHOUT WAITING
+                (async () => {
+                    try {
+                        if (isOnline === 'true') {
+                            // Ultra-fast UPSERT: Don't validate student, just insert/update
+                            await pool.query(
+                                `INSERT INTO active_sessions (student_id, proximity, last_heartbeat)
+                                 VALUES ($1, $2, CURRENT_TIMESTAMP)
+                                 ON CONFLICT (student_id) DO UPDATE SET 
+                                    proximity = $2,
+                                    last_heartbeat = CURRENT_TIMESTAMP`,
+                                [studentId, proximity || 'Unknown']
+                            );
+                        } else if (isOnline === 'false') {
+                            // Quick logout: Delete directly
+                            await pool.query(
+                                'DELETE FROM active_sessions WHERE student_id = $1',
+                                [studentId]
+                            );
+                        }
+
+                        // Run cleanup EVERY 10 heartbeats (not every request)
+                        // This prevents table bloat without slowing down responses
+                        if (Math.random() < 0.1) {
+                            pool.query(
+                                `DELETE FROM active_sessions 
+                                 WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 120`
+                            ).catch(err => console.log('[CLEANUP] Error:', err.message));
+                        }
+                    } catch (err) {
+                        console.error('[HEARTBEAT-BG] Error:', err.message);
+                    }
+                })();
+
+                // Send response IMMEDIATELY (do not await background tasks)
+                return sendJSON(response);
+
+            } catch (err) {
+                console.error('[ACTIVE-SESSION] Error:', err.message);
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
         }
 
         // ============================================================================
@@ -437,6 +563,25 @@ export default async (req, res) => {
                     return sendJSON({ success: false, error: 'Year and Section are required' }, 400);
                 }
 
+                // FIRST: Ensure active_sessions table exists and cleanup stale data
+                try {
+                    await pool.query(`
+                        CREATE TABLE IF NOT EXISTS active_sessions (
+                            student_id VARCHAR(50) PRIMARY KEY,
+                            proximity VARCHAR(50) DEFAULT 'Unknown',
+                            last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )
+                    `);
+                    
+                    // Aggressively cleanup: Remove anything older than 2 minutes
+                    await pool.query(
+                        `DELETE FROM active_sessions 
+                         WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 120`
+                    );
+                } catch (tableErr) {
+                    console.log('[TABLE] Warning during cleanup:', tableErr.message);
+                }
+
                 const dept = (department || 'CSE').toUpperCase();
                 const yearStr = year.toString().toUpperCase();
                 const sectionStr = section.toUpperCase().length > 1
@@ -503,16 +648,33 @@ export default async (req, res) => {
 
                 let rows;
                 if (courseId) {
+                    // Ensure active_sessions table exists
+                    try {
+                        await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
+                            student_id VARCHAR(50) PRIMARY KEY,
+                            proximity VARCHAR(50) DEFAULT 'Unknown',
+                            last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )`);
+                    } catch (createErr) {
+                        console.log('[FALLBACK] Warning: Could not ensure active_sessions table');
+                    }
+
+                    // ALWAYS use active_sessions JOIN (don't try the is_online column first)
                     const { rows: r } = await pool.query(`
                         SELECT 
                             s.student_id AS "rollNo",
                             CONCAT(s.first_name, ' ', s.last_name) AS name,
                             COALESCE(se.attendance_percentage, 0) AS percentage,
                             COALESCE(se.total_sessions, 0) AS total,
-                            COALESCE(se.attended_sessions, 0) AS attended
+                            COALESCE(se.attended_sessions, 0) AS attended,
+                            CASE WHEN ash.student_id IS NOT NULL 
+                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 120
+                                 THEN true ELSE false END AS "isOnline",
+                            COALESCE(ash.proximity, 'Unknown') AS proximity
                         FROM students s
                         LEFT JOIN student_enrollment se ON s.student_id = se.student_id
                             AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+                        LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
                         WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($2))
                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
@@ -521,24 +683,43 @@ export default async (req, res) => {
                     );
                     rows = r;
                 } else {
+                    // No courseId - return all courses for the student
+                    // Ensure active_sessions table exists  
+                    try {
+                        await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
+                            student_id VARCHAR(50) PRIMARY KEY,
+                            proximity VARCHAR(50) DEFAULT 'Unknown',
+                            last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )`);
+                    } catch (createErr) {
+                        console.log('[FALLBACK] Warning: Could not ensure active_sessions table');
+                    }
+
+                    // ALWAYS use active_sessions JOIN
                     const { rows: r } = await pool.query(`
                         SELECT 
                             s.student_id AS "rollNo",
                             CONCAT(s.first_name, ' ', s.last_name) AS name,
                             COUNT(DISTINCT se.course_id) AS courseCount,
-                            COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage
+                            COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage,
+                            CASE WHEN ash.student_id IS NOT NULL 
+                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 120
+                                 THEN true ELSE false END AS "isOnline",
+                            COALESCE(ash.proximity, 'Unknown') AS proximity
                         FROM students s
                         LEFT JOIN student_enrollment se ON s.student_id = se.student_id
+                        LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
                         WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
-                        GROUP BY s.student_id, name
+                        GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
                         ORDER BY s.student_id ASC`,
                         [yearStr, dept, sectionStr]
                     );
                     rows = r;
                 }
 
+                // Return enriched results (active status already from SQL query)
                 return sendJSON({ success: true, students: rows });
             } catch (e) {
                 console.error('[FACULTY CLASS DATA] Error:', e.message);

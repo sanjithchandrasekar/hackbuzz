@@ -1793,6 +1793,10 @@ app.get('/api/debug/reset/:studentId', async (req, res) => {
 // Active OTP Storage (In-Memory)
 let activeOtps = {};
 
+// Active Students Tracking (In-Memory) - For real-time status updates
+// Structure: { "studentId": { proximity, timestamp } }
+let activeStudents = {};
+
 /**
  * POST /api/faculty/generate-otp
  * Generate temporary OTP for a class session
@@ -1912,25 +1916,80 @@ app.post('/api/faculty/generate-otp', async (req, res) => {
 /**
  * GET /api/attendance/active-session
  * Check if there is an active session for the student's class
+ * Also updates student's online status and proximity based on beacon detection
  */
 app.get('/api/attendance/active-session', async (req, res) => {
-    const { studentId } = req.query;
+    const { studentId, proximity, isOnline } = req.query;
 
     try {
-        // Lookup Student Class
+        // IMMEDIATE RESPONSE for heartbeats: Return instantly while processing async
+        if (isOnline !== undefined) {
+            // This is a heartbeat - return immediately
+            res.json({ success: true, session: null });
+
+            // Fire-and-forget: Process heartbeat async
+            (async () => {
+                try {
+                    if (isOnline === 'true') {
+                        // Lookup Student Class (non-blocking)
+                        pool.query('SELECT year, department, section FROM students WHERE student_id = $1', [studentId])
+                            .then(({ rows }) => {
+                                if (rows.length > 0) {
+                                    let { year, department, section } = rows[0];
+                                    
+                                    // Track in memory
+                                    activeStudents[studentId] = {
+                                        proximity: proximity || 'Unknown',
+                                        timestamp: Date.now(),
+                                        year, department, section
+                                    };
+                                }
+                            }).catch(err => console.log('[HEARTBEAT] Lookup error:', err.message));
+
+                        // Update database (non-blocking)
+                        pool.query(
+                            `INSERT INTO active_sessions (student_id, proximity, last_heartbeat)
+                             VALUES ($1, $2, CURRENT_TIMESTAMP)
+                             ON CONFLICT (student_id) DO UPDATE SET 
+                                proximity = $2,
+                                last_heartbeat = CURRENT_TIMESTAMP`,
+                            [studentId, proximity || 'Unknown']
+                        ).catch(err => console.log('[HEARTBEAT] DB error:', err.message));
+
+                    } else if (isOnline === 'false') {
+                        // Quick logout
+                        delete activeStudents[studentId];
+                        pool.query('DELETE FROM active_sessions WHERE student_id = $1', [studentId])
+                            .catch(err => console.log('[LOGOUT] DB error:', err.message));
+                    }
+
+                    // Cleanup every 10 heartbeats
+                    if (Math.random() < 0.1) {
+                        const now = Date.now();
+                        Object.keys(activeStudents).forEach(sid => {
+                            if (now - activeStudents[sid].timestamp > 120000) {
+                                delete activeStudents[sid];
+                            }
+                        });
+                    }
+                } catch (err) {
+                    console.log('[HEARTBEAT-BG] Error:', err.message);
+                }
+            })();
+
+            return; // Already sent response
+        }
+
+        // Non-heartbeat requests: OTP checking - requires fetching student class
         const { rows } = await pool.query('SELECT year, department, section FROM students WHERE student_id = $1', [studentId]);
         if (rows.length === 0) return res.json({ success: false, message: 'Student not found' });
 
         let { year, department, section } = rows[0];
-        // Normalize Student Class Stats
         year = (year || '').toString().toUpperCase();
         department = (department || '').toString().toUpperCase();
         section = (section || '').toString().toUpperCase();
 
-        // Reduced logging to prevent spam - only log when session is found
-        // console.log(`[SESSION] Checking active session for Student ${studentId} (${year}-${department}-${section})`);
-
-        // Find active session activeOtps is keyed by courseId
+        // Look for active OTP session matching student's class
         const activeCourseId = Object.keys(activeOtps).find(cId => {
             const sess = activeOtps[cId];
             const isMatch = sess.year === year &&
