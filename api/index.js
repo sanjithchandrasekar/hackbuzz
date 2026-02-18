@@ -211,7 +211,7 @@ export default async (req, res) => {
 
         // ============================================================================
         if (path === '/health' || path === '/') {
-            return sendJSON({ success: true, timestamp: new Date().toISOString() });
+            return sendJSON({ success: true, timestamp: new Date().toISOString(), version: 'v3-bulletproof' });
         }
 
         // ============================================================================
