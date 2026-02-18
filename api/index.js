@@ -115,7 +115,32 @@ export default async (req, res) => {
 
                     const student = studentRows[0];
 
-                    // Compute attendance directly from attendance_records
+                    // First, fetch complete timetable to get student's actual courses
+                    let timetable = {};
+                    let timetableCourses = [];
+                    try {
+                        const { rows: scheduleRows } = await pool.query(
+                            'SELECT day, period, course_id, course_name FROM student_weekly_schedule WHERE student_id = $1 ORDER BY day, period',
+                            [studentId]
+                        );
+                        scheduleRows.forEach(row => {
+                            const key = `${row.day}-${row.period}`;
+                            timetable[key] = row.course_name || row.course_id;
+                            
+                            // Track unique course names for filtering
+                            const courseKey = (row.course_name || row.course_id).toUpperCase();
+                            if (!timetableCourses.includes(courseKey)) {
+                                timetableCourses.push(courseKey);
+                            }
+                        });
+                    } catch (scheduleErr) {
+                        console.error('[DASHBOARD] Timetable fetch failed:', scheduleErr.message);
+                    }
+
+                    // Construct targeted class name for strict filtering (e.g. "II CSE")
+                    const targetClass = `${student.year} ${student.department}`.trim();
+
+                    // Compute attendance directly from attendance_records, filtered by timetable courses
                     const { rows: courses } = await pool.query(`
                         SELECT 
                             se.course_id,
@@ -124,19 +149,24 @@ export default async (req, res) => {
                                 (SELECT COUNT(DISTINCT sess.session_id)
                                  FROM sessions sess
                                  WHERE UPPER(sess.course_id) = UPPER(se.course_id)
-                                   AND (UPPER(sess.class_name) LIKE '%' || UPPER($1) || '%' OR sess.section = $2)
+                                   AND UPPER(sess.class_name) = UPPER($3)
+                                   AND UPPER(sess.section) = UPPER($1)
                                 ), 0
                             ) as total_sessions,
                             COALESCE(
                                 (SELECT COUNT(DISTINCT ar.session_id)
                                  FROM attendance_records ar
-                                 WHERE ar.student_id = $3 AND UPPER(ar.course_id) = UPPER(se.course_id)
+                                 WHERE ar.student_id = $2 AND UPPER(ar.course_id) = UPPER(se.course_id)
                                 ), 0
                             ) as attended_sessions
                         FROM student_enrollment se
                         LEFT JOIN courses c ON se.course_id = c.course_id
-                        WHERE se.student_id = $3
-                    `, [student.year, student.section, studentId]);
+                        WHERE se.student_id = $2
+                            AND (
+                                UPPER(COALESCE(c.course_name, se.course_id)) = ANY($4::text[])
+                                OR $5::int = 0
+                            )
+                    `, [student.section, studentId, targetClass, timetableCourses, timetableCourses.length]);
 
                     const coursesData = courses.map(c => {
                         const total = Number(c.total_sessions) || 0;
@@ -148,22 +178,6 @@ export default async (req, res) => {
                     const totalSessions = coursesData.reduce((sum, c) => sum + c.total_sessions, 0);
                     const attendedSessions = coursesData.reduce((sum, c) => sum + c.attended_sessions, 0);
                     const overallAttendance = totalSessions > 0 ? ((attendedSessions / totalSessions) * 100).toFixed(2) : 0;
-
-                    // Fetch timetable from student_weekly_schedule
-                    let timetable = {};
-                    try {
-                        const { rows: scheduleRows } = await pool.query(
-                            'SELECT day, period, course_id, course_name FROM student_weekly_schedule WHERE student_id = $1 ORDER BY day, period',
-                            [studentId]
-                        );
-                        scheduleRows.forEach(row => {
-                            const key = `${row.day}-${row.period}`;
-                            timetable[key] = row.course_name || row.course_id;
-                        });
-                    } catch (scheduleErr) {
-                        console.error('[STUDENT DASHBOARD] Timetable fetch failed:', scheduleErr.message);
-                        timetable = {};
-                    }
 
                     return sendJSON({
                         success: true,
@@ -206,7 +220,7 @@ export default async (req, res) => {
             try {
                 // Try exact match first
                 let { rows } = await pool.query('SELECT * FROM faculty WHERE name = $1', [name.trim()]);
-                
+
                 // Try case-insensitive partial match as fallback
                 if (rows.length === 0) {
                     ({ rows } = await pool.query('SELECT * FROM faculty WHERE name ILIKE $1', [`%${name.trim()}%`]));
@@ -228,7 +242,7 @@ export default async (req, res) => {
         // ============================================================================
         if (path === '/faculty/generate-otp' && req.method === 'POST') {
             const { facultyId, courseId, year, department, section } = req.body;
-            
+
             if (!courseId || !year || !section) {
                 return sendJSON({ success: false, error: 'courseId, year, and section are required' }, 400);
             }
@@ -333,7 +347,7 @@ export default async (req, res) => {
                     return sendJSON({ success: true, subjects: [] });
                 }
 
-                const normSection = section.toUpperCase().length > 1 
+                const normSection = section.toUpperCase().length > 1
                     ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
                     : section.toUpperCase();
 
@@ -403,7 +417,7 @@ export default async (req, res) => {
 
                 const dept = (department || 'CSE').toUpperCase();
                 const yearStr = year.toString().toUpperCase();
-                const sectionStr = section.toUpperCase().length > 1 
+                const sectionStr = section.toUpperCase().length > 1
                     ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
                     : section.toUpperCase();
 

@@ -93,15 +93,14 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         }
                     });
 
-                    // Ensure ALL timetable subjects are present
-                    const EXPECTED_SUBJECTS = [
-                        'FSD', 'DBMS LAB', 'SPD', 'COUNS', 'LIB',
-                        'DAA', 'PPF', 'PST - I', 'DBMS', 'OS',
-                        'PPF LAB', 'CS LAB', 'MP', 'DMP'
-                    ];
+                    // Extract unique courses from student's timetable (class-specific)
+                    const timetableSubjects = result.timetable && Object.keys(result.timetable).length > 0
+                        ? [...new Set(Object.values(result.timetable))]
+                        : [];
 
-                    EXPECTED_SUBJECTS.forEach(subj => {
-                        if (!mergedMap[subj]) {
+                    // Ensure all timetable subjects are present in the merged map
+                    timetableSubjects.forEach(subj => {
+                        if (subj && !mergedMap[subj]) {
                             mergedMap[subj] = {
                                 course_id: '-', // Placeholder
                                 course_name: subj,
@@ -111,8 +110,13 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         }
                     });
 
+                    // Only include subjects that are in the student's timetable
+                    const filteredSubjects = timetableSubjects.length > 0 
+                        ? Object.values(mergedMap).filter(c => timetableSubjects.includes(c.course_name))
+                        : Object.values(mergedMap);
+
                     // Recalculate percentages
-                    const finalCourses = Object.values(mergedMap).map(c => {
+                    const finalCourses = filteredSubjects.map(c => {
                         const total = Number(c.total_sessions) || 0;
                         const attended = Number(c.attended_sessions) || 0;
                         const pct = total === 0 ? (attended > 0 ? 100 : 0) : ((attended / total) * 100);
@@ -132,7 +136,7 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         schedule: result.timetable || {}
                     }));
                 } else {
-                    setError('Failed to load dashboard');
+                    setError(result.error || 'Failed to load dashboard');
                 }
                 setLoading(false);
             } catch (err) {
