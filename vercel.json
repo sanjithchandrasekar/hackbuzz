@@ -1,9 +1,14 @@
 {
     "version": 2,
-    "buildCommand": "npm run build",
+    "buildCommand": "cd web-dashboard && npm install && npm run build",
     "outputDirectory": "web-dashboard/build",
     "devCommand": "npm start",
     "framework": "create-react-app",
+    "build": {
+        "env": {
+            "CI": "false"
+        }
+    },
     "rewrites": [
         {
             "source": "/api/student/login",
