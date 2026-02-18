@@ -149,6 +149,22 @@ export default async (req, res) => {
                     const attendedSessions = coursesData.reduce((sum, c) => sum + c.attended_sessions, 0);
                     const overallAttendance = totalSessions > 0 ? ((attendedSessions / totalSessions) * 100).toFixed(2) : 0;
 
+                    // Fetch timetable from student_weekly_schedule
+                    let timetable = {};
+                    try {
+                        const { rows: scheduleRows } = await pool.query(
+                            'SELECT day, period, course_id, course_name FROM student_weekly_schedule WHERE student_id = $1 ORDER BY day, period',
+                            [studentId]
+                        );
+                        scheduleRows.forEach(row => {
+                            const key = `${row.day}-${row.period}`;
+                            timetable[key] = row.course_name || row.course_id;
+                        });
+                    } catch (scheduleErr) {
+                        console.error('[STUDENT DASHBOARD] Timetable fetch failed:', scheduleErr.message);
+                        timetable = {};
+                    }
+
                     return sendJSON({
                         success: true,
                         student: {
@@ -162,7 +178,7 @@ export default async (req, res) => {
                         },
                         overallAttendance: parseFloat(overallAttendance),
                         courses: coursesData,
-                        timetable: {}
+                        timetable: timetable
                     });
                 } catch (e) {
                     return sendJSON({ success: false, error: 'Dashboard error: ' + e.message }, 500);
