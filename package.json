@@ -8,6 +8,6 @@
     "qrcode.react": "^4.2.0"
   },
   "scripts": {
-    "build": "cd web-dashboard && npm install && CI=false npm run build"
+    "build": "cd web-dashboard && npm install --legacy-peer-deps && CI=false DISABLE_ESLINT_PLUGIN=true GENERATE_SOURCEMAP=false npm run build"
   }
 }

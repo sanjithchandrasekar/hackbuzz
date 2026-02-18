@@ -1,20 +1,62 @@
 import { Pool } from 'pg';
-import studentLogin from './student-login';
+import jwt from 'jsonwebtoken';
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false }
 });
 
+const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
+
 function setCors(res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS,PATCH,DELETE');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Date, X-Api-Version, Authorization');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
 }
 
 function getSubPath(url) {
     const match = url.match(/\/api\/student\/(.+?)(\?|$)/);
     return match ? match[1].split('/') : [];
+}
+
+async function handleLogin(req, res) {
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+    try {
+        const { rollNumber } = req.body;
+        if (!rollNumber) return res.status(400).json({ error: 'Roll number required' });
+
+        const { rows } = await pool.query(
+            `SELECT s.*, 
+             NOT EXISTS(SELECT 1 FROM student_enrollment se WHERE se.student_id = s.student_id AND se.status = 'active') as "isFirstTime"
+             FROM students s 
+             WHERE s.student_id = $1 LIMIT 1`,
+            [rollNumber]
+        );
+
+        if (rows.length === 0) return res.status(404).json({ success: false, error: 'Student not found' });
+
+        const student = rows[0];
+        const token = jwt.sign({ studentId: student.student_id, role: 'student' }, JWT_SECRET);
+
+        res.json({
+            success: true,
+            token,
+            isFirstTime: student.isFirstTime,
+            student: {
+                studentId: student.student_id,
+                name: (student.first_name || '') + ' ' + (student.last_name || ''),
+                className: student.class_name,
+                section: student.section,
+                rollNumber: student.student_id,
+                department: student.department || 'CSE',
+                year: student.year || 'N/A'
+            }
+        });
+    } catch (error) {
+        console.error('Login error:', error);
+        res.status(500).json({ error: error.message });
+    }
 }
 
 async function handleDashboard(req, res, studentId) {
@@ -29,10 +71,8 @@ async function handleDashboard(req, res, studentId) {
         const student = studentResult.rows[0];
 
         let courses = [];
-        let _dbg = { v: 3 };
+        let _dbg = { v: 5 };
         try {
-            // Strategy 1: Mirror the faculty router pattern (which is proven to work)
-            // Query enrollment via student table LEFT JOIN
             const coursesResult = await pool.query(`
                 SELECT 
                     se.course_id,
@@ -46,11 +86,8 @@ async function handleDashboard(req, res, studentId) {
             `, [studentId]);
             courses = coursesResult.rows;
             _dbg.s1 = courses.length;
-        } catch (e1) {
-            _dbg.e1 = e1.message;
-        }
+        } catch (e1) { _dbg.e1 = e1.message; }
 
-        // Strategy 2: If strategy 1 found nothing, try querying via students table join
         if (courses.length === 0) {
             try {
                 const r2 = await pool.query(`
@@ -67,12 +104,9 @@ async function handleDashboard(req, res, studentId) {
                 `, [studentId]);
                 courses = r2.rows;
                 _dbg.s2 = courses.length;
-            } catch (e2) {
-                _dbg.e2 = e2.message;
-            }
+            } catch (e2) { _dbg.e2 = e2.message; }
         }
 
-        // Strategy 3: If still nothing, try broader lookup (same year/dept/section)
         if (courses.length === 0 && student.year && student.department && student.section) {
             try {
                 const r3 = await pool.query(`
@@ -92,9 +126,7 @@ async function handleDashboard(req, res, studentId) {
                 `, [student.year, student.department, student.section]);
                 courses = r3.rows;
                 _dbg.s3 = courses.length;
-            } catch (e3) {
-                _dbg.e3 = e3.message;
-            }
+            } catch (e3) { _dbg.e3 = e3.message; }
         }
 
         let timetable = {};
@@ -132,7 +164,6 @@ async function handleGetSchedule(req, res, studentId) {
         const result = await pool.query(
             'SELECT day, period, course_id, course_name FROM student_weekly_schedule WHERE student_id = $1', [studentId]
         );
-        // Return as array for StudentTimetableSetup.jsx
         const schedule = result.rows.map(row => ({
             day: row.day,
             period: row.period,
@@ -149,7 +180,6 @@ async function handleSaveSchedule(req, res) {
         const { studentId, day, period, courseId, courseName } = req.body;
         if (!studentId) return res.status(400).json({ error: 'studentId required' });
 
-        // Single cell save (from StudentTimetableSetup paint mode)
         if (day && period && courseId) {
             await pool.query(
                 `INSERT INTO student_weekly_schedule (student_id, day, period, course_id, course_name)
@@ -160,7 +190,6 @@ async function handleSaveSchedule(req, res) {
             return res.json({ success: true, message: 'Schedule cell saved' });
         }
 
-        // Bulk schedule save (full schedule object)
         const { schedule } = req.body;
         if (schedule) {
             await pool.query('DELETE FROM student_weekly_schedule WHERE student_id = $1', [studentId]);
@@ -195,10 +224,7 @@ async function handleEnroll(req, res) {
         )`);
         await pool.query('INSERT INTO student_enrollment (student_id, course_id) VALUES ($1, $2) ON CONFLICT (student_id, course_id) DO NOTHING', [studentId, courseId]);
         res.json({ success: true, message: 'Enrolled successfully' });
-    } catch (error) {
-        console.error('Enroll error:', error);
-        res.status(500).json({ error: error.message });
-    }
+    } catch (error) { res.status(500).json({ error: error.message }); }
 }
 
 export default async (req, res) => {
@@ -207,20 +233,10 @@ export default async (req, res) => {
 
     const segments = getSubPath(req.url);
 
-    // /api/student/login
-    if (segments.length === 1 && segments[0] === 'login') {
-        return studentLogin(req, res);
-    }
+    if (segments.length === 1 && segments[0] === 'login') return handleLogin(req, res);
+    if (segments.length === 1 && segments[0] === 'schedule' && (req.method === 'POST' || req.method === 'PUT')) return handleSaveSchedule(req, res);
+    if (segments.length === 1 && segments[0] === 'enroll' && req.method === 'POST') return handleEnroll(req, res);
 
-    // /api/student/schedule → ['schedule']
-    if (segments.length === 1 && segments[0] === 'schedule' && (req.method === 'POST' || req.method === 'PUT')) {
-        return handleSaveSchedule(req, res);
-    }
-    if (segments.length === 1 && segments[0] === 'enroll' && req.method === 'POST') {
-        return handleEnroll(req, res);
-    }
-
-    // /api/student/{id}/dashboard → [id, 'dashboard']
     if (segments.length === 2) {
         const studentId = segments[0];
         if (segments[1] === 'dashboard') return handleDashboard(req, res, studentId);
