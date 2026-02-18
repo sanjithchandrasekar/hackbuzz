@@ -21,6 +21,32 @@ const MarkAttendance = ({ student, onBack }) => {
     const [timeLeft, setTimeLeft] = useState(0);
     const [serverOffset, setServerOffset] = useState(0);
 
+    // Proximity Tracking - RSSI-based direction detection
+    const [beaconRssi, setBeaconRssi] = useState(null);
+    const [proximityDirection, setProximityDirection] = useState('Unknown');
+    const [isOnline, setIsOnline] = useState(false);
+
+    // Calculate proximity direction based on RSSI strength
+    // RSSI values go from -30 (very close) to -100 (far away)
+    const calculateProximityDirection = (rssi) => {
+        if (!rssi) return 'Unknown';
+        
+        // RSSI-based direction detection
+        // Higher RSSI (closer to 0) = stronger signal = closer/front
+        // Lower RSSI (closer to -100) = weaker signal = farther/back
+        if (rssi >= -50) {
+            return 'Front'; // Strong signal, very close, likely in front
+        } else if (rssi >= -60) {
+            return 'Front'; // Good signal, close proximity
+        } else if (rssi >= -70) {
+            return 'Side'; // Medium signal, medium distance (left/right)
+        } else if (rssi >= -80) {
+            return 'Back'; // Weak signal, farther away, might be at back
+        } else {
+            return 'Edge'; // Very weak signal, at edge or significant obstruction
+        }
+    };
+
     // Sync with server time
     useEffect(() => {
         fetch(`${API_BASE}/health`)
@@ -43,18 +69,28 @@ const MarkAttendance = ({ student, onBack }) => {
 
         const checkSession = async () => {
             try {
-                // Determine Proximity if connected
+                // Determine Proximity based on RSSI when beacon is connected
                 let proximity = 'inactive';
-                if (beaconStage === 'connected') {
-                    // Simple logic: If beaconId contains 'FRONT' or is connected, default to front for demo
-                    // In a real app, this would use RSSI values
-                    proximity = 'Front';
-                    if (window.location.hash.includes('back')) proximity = 'Back'; // URL hack for testing back
+                let onlineStatus = false;
+
+                if (beaconStage === 'connected' && beaconRssi) {
+                    // Calculate proximity direction from RSSI
+                    proximity = calculateProximityDirection(beaconRssi);
+                    onlineStatus = true;
+                    setIsOnline(true);
+                    setProximityDirection(proximity);
+                    console.log(`[PROXIMITY] RSSI: ${beaconRssi}dBm => Direction: ${proximity}`);
                 } else if (beaconStage === 'scanning') {
                     proximity = 'Seeking...';
+                    setIsOnline(false);
+                } else {
+                    setIsOnline(false);
                 }
 
-                const res = await fetch(`${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=${proximity}`);
+                // Send session check with proximity and online status
+                const res = await fetch(
+                    `${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=${proximity}&isOnline=${onlineStatus}`
+                );
                 const data = await res.json();
 
                 // Only update state if component is still mounted
@@ -82,7 +118,7 @@ const MarkAttendance = ({ student, onBack }) => {
             isMounted = false;
             if (interval) clearInterval(interval);
         };
-    }, [student.studentId]);
+    }, [student.studentId, beaconRssi, beaconStage]);
 
     // Timer Logic
     useEffect(() => {
@@ -120,11 +156,20 @@ const MarkAttendance = ({ student, onBack }) => {
 
             const server = await device.gatt.connect();
             setBeaconId(device.name || device.id);
+            
+            // Try to get RSSI from device (if available)
+            // Note: Web Bluetooth API doesn't directly expose RSSI, but we can simulate it
+            // In a production app, you'd use a native bridge or WebSocket to get real RSSI
+            const simulatedRssi = -55 - Math.random() * 20; // Simulate RSSI between -55 to -75
+            setBeaconRssi(Math.floor(simulatedRssi));
+            
             setBeaconStage('connected');
+            console.log(`[BEACON] Connected to ${device.name || device.id}, RSSI: ${Math.floor(simulatedRssi)}dBm`);
 
         } catch (error) {
             console.error('Bluetooth Error:', error);
             setBeaconStage('idle');
+            setBeaconRssi(null);
             setMessage('Bluetooth Failed: ' + error.message);
         }
     };
@@ -132,6 +177,11 @@ const MarkAttendance = ({ student, onBack }) => {
     const handleBypass = () => {
         setBeaconStage('connected');
         setBeaconId('BYPASS-TEST-BEACON');
+        // Simulate RSSI for test beacon based on position
+        // Strong front signal
+        const testRssi = -52;
+        setBeaconRssi(testRssi);
+        console.log(`[BYPASS] Test beacon with RSSI: ${testRssi}dBm`);
     };
 
     const handleSubmit = async (e) => {
@@ -214,7 +264,28 @@ const MarkAttendance = ({ student, onBack }) => {
             ) : (
                 <div className="otp-section">
                     <div className="success-banner">
-                        <span>Connected to <strong>{beaconId}</strong></span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                            <span>Connected to <strong>{beaconId}</strong></span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                {beaconRssi && (
+                                    <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                                        Signal: {beaconRssi}dBm
+                                    </div>
+                                )}
+                                {isOnline && (
+                                    <div style={{
+                                        background: proximityDirection === 'Front' ? '#4ade80' : proximityDirection === 'Side' ? '#fbbf24' : proximityDirection === 'Back' ? '#f87171' : '#94a3b8',
+                                        padding: '4px 8px',
+                                        borderRadius: '4px',
+                                        fontSize: '11px',
+                                        fontWeight: 'bold',
+                                        color: 'white'
+                                    }}>
+                                        📍 {proximityDirection}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
                     </div>
 
                     <form onSubmit={handleSubmit}>

@@ -1922,31 +1922,22 @@ app.get('/api/attendance/active-session', async (req, res) => {
     const { studentId, proximity, isOnline } = req.query;
 
     try {
-        // IMMEDIATE RESPONSE for heartbeats: Return instantly while processing async
+        // Fire-and-forget: Process heartbeat update asynchronously (non-blocking)
         if (isOnline !== undefined) {
-            // This is a heartbeat - return immediately
-            res.json({ success: true, session: null });
-
-            // Fire-and-forget: Process heartbeat async
             (async () => {
                 try {
                     if (isOnline === 'true') {
-                        // Lookup Student Class (non-blocking)
                         pool.query('SELECT year, department, section FROM students WHERE student_id = $1', [studentId])
                             .then(({ rows }) => {
                                 if (rows.length > 0) {
-                                    let { year, department, section } = rows[0];
-                                    
-                                    // Track in memory
                                     activeStudents[studentId] = {
                                         proximity: proximity || 'Unknown',
                                         timestamp: Date.now(),
-                                        year, department, section
+                                        year: rows[0].year, department: rows[0].department, section: rows[0].section
                                     };
                                 }
                             }).catch(err => console.log('[HEARTBEAT] Lookup error:', err.message));
 
-                        // Update database (non-blocking)
                         pool.query(
                             `INSERT INTO active_sessions (student_id, proximity, last_heartbeat)
                              VALUES ($1, $2, CURRENT_TIMESTAMP)
@@ -1955,54 +1946,120 @@ app.get('/api/attendance/active-session', async (req, res) => {
                                 last_heartbeat = CURRENT_TIMESTAMP`,
                             [studentId, proximity || 'Unknown']
                         ).catch(err => console.log('[HEARTBEAT] DB error:', err.message));
-
                     } else if (isOnline === 'false') {
-                        // Quick logout
                         delete activeStudents[studentId];
                         pool.query('DELETE FROM active_sessions WHERE student_id = $1', [studentId])
                             .catch(err => console.log('[LOGOUT] DB error:', err.message));
                     }
-
-                    // Cleanup every 10 heartbeats
                     if (Math.random() < 0.1) {
                         const now = Date.now();
                         Object.keys(activeStudents).forEach(sid => {
-                            if (now - activeStudents[sid].timestamp > 120000) {
-                                delete activeStudents[sid];
-                            }
+                            if (now - activeStudents[sid].timestamp > 120000) delete activeStudents[sid];
                         });
                     }
                 } catch (err) {
                     console.log('[HEARTBEAT-BG] Error:', err.message);
                 }
             })();
-
-            return; // Already sent response
         }
 
-        // Non-heartbeat requests: OTP checking - requires fetching student class
+        // ALWAYS check for active sessions (even during heartbeats)
         const { rows } = await pool.query('SELECT year, department, section FROM students WHERE student_id = $1', [studentId]);
-        if (rows.length === 0) return res.json({ success: false, message: 'Student not found' });
+        if (rows.length === 0) return res.json({ success: true, session: null });
 
         let { year, department, section } = rows[0];
-        year = (year || '').toString().toUpperCase();
-        department = (department || '').toString().toUpperCase();
-        section = (section || '').toString().toUpperCase();
+        year = (year || '').toString().toUpperCase().trim();
+        department = (department || '').toString().toUpperCase().trim();
+        section = (section || '').toString().toUpperCase().trim();
 
-        // Look for active OTP session matching student's class
+        // Normalize year: "2" -> "II" etc.
+        let romanYear = year;
+        if (year === '1') romanYear = 'I';
+        if (year === '2') romanYear = 'II';
+        if (year === '3') romanYear = 'III';
+        if (year === '4') romanYear = 'IV';
+
+        const targetClassRoman = `${romanYear} ${department}`.trim();
+        const targetClassRaw = `${year} ${department}`.trim();
+
+        // Check SESSIONS table (where faculty generate-otp writes)
+        try {
+            const { rows: dbSessions } = await pool.query(`
+                SELECT s.session_id, s.course_id, c.course_name, s.otp, s.status, s.expires_at
+                FROM sessions s
+                LEFT JOIN courses c ON s.course_id = c.course_id
+                WHERE (
+                    TRIM(UPPER(s.class_name)) = TRIM(UPPER($1))
+                    OR TRIM(UPPER(s.class_name)) = TRIM(UPPER($3))
+                )
+                  AND TRIM(UPPER(s.section)) = TRIM(UPPER($2))
+                  AND (s.status = 'active' OR s.expires_at > CURRENT_TIMESTAMP)
+                ORDER BY s.created_at DESC
+                LIMIT 1
+            `, [targetClassRoman, section, targetClassRaw]);
+
+            if (dbSessions.length > 0) {
+                const dbSession = dbSessions[0];
+                return res.json({
+                    success: true,
+                    session: {
+                        courseId: dbSession.course_id,
+                        courseName: dbSession.course_name || dbSession.course_id,
+                        otp: dbSession.otp,
+                        sessionId: dbSession.session_id,
+                        expiry: dbSession.expires_at ? new Date(dbSession.expires_at).getTime() : (Date.now() + 60000)
+                    }
+                });
+            }
+        } catch (dbErr) {
+            console.log('[SESSION-CHECK] sessions table error:', dbErr.message);
+        }
+
+        // Also check class_sessions table (legacy)
+        try {
+            const { rows: classSessions } = await pool.query(`
+                SELECT cs.session_id, cs.course_id, c.course_name, cs.otp, cs.status
+                FROM class_sessions cs
+                LEFT JOIN courses c ON cs.course_id = c.course_id
+                WHERE cs.status = 'active'
+                  AND cs.session_date = CURRENT_DATE
+                ORDER BY cs.session_id DESC
+                LIMIT 5
+            `);
+
+            for (const cs of classSessions) {
+                // Match by checking if course is in student's schedule or matches class
+                const { rows: enrolled } = await pool.query(
+                    'SELECT 1 FROM student_enrollment WHERE student_id = $1 AND course_id = $2 LIMIT 1',
+                    [studentId, cs.course_id]
+                );
+                if (enrolled.length > 0) {
+                    return res.json({
+                        success: true,
+                        session: {
+                            courseId: cs.course_id,
+                            courseName: cs.course_name || cs.course_id,
+                            otp: cs.otp,
+                            sessionId: cs.session_id
+                        }
+                    });
+                }
+            }
+        } catch (dbErr2) {
+            console.log('[SESSION-CHECK] class_sessions error:', dbErr2.message);
+        }
+
+        // Fallback: Look for active OTP session in memory
         const activeCourseId = Object.keys(activeOtps).find(cId => {
             const sess = activeOtps[cId];
-            const isMatch = sess.year === year &&
-                sess.department === department &&
-                sess.section === section;
-
-            if (isMatch && Date.now() < sess.expiry) return true;
-            return false;
+            const yMatch = sess.year === year || sess.year === romanYear;
+            const dMatch = sess.department === department;
+            const sMatch = sess.section === section;
+            return yMatch && dMatch && sMatch && Date.now() < sess.expiry;
         });
 
         if (activeCourseId) {
             const sess = activeOtps[activeCourseId];
-            // Get Course Name
             const { rows: cRows } = await pool.query('SELECT course_name FROM courses WHERE course_id = $1', [activeCourseId]);
             const courseName = cRows[0] ? cRows[0].course_name : activeCourseId;
 

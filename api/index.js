@@ -69,6 +69,85 @@ export default async (req, res) => {
                 headers: req.headers
             });
         }
+
+        // ============================================================================
+        // DEBUG: Full session diagnosis - check why student doesn't see session
+        // ============================================================================
+        if (path === '/debug/session-match' && req.method === 'GET') {
+            const { studentId } = params;
+            try {
+                // 1. Get student info
+                const { rows: stu } = await pool.query(
+                    'SELECT student_id, year, department, section, class_name FROM students WHERE student_id = $1',
+                    [studentId || 'UNKNOWN']
+                );
+                
+                // 2. Get ALL active sessions
+                const { rows: allSessions } = await pool.query(`
+                    SELECT session_id, course_id, class_name, section, otp, status, expires_at, created_at
+                    FROM sessions 
+                    WHERE status = 'active' OR expires_at > CURRENT_TIMESTAMP
+                    ORDER BY created_at DESC
+                    LIMIT 10
+                `);
+
+                // 3. Get ALL sessions from today (even expired)
+                const { rows: todaySessions } = await pool.query(`
+                    SELECT session_id, course_id, class_name, section, otp, status, expires_at
+                    FROM sessions 
+                    WHERE DATE(created_at) = CURRENT_DATE
+                    ORDER BY created_at DESC
+                    LIMIT 10
+                `);
+
+                const student = stu.length > 0 ? stu[0] : null;
+                let matchAnalysis = [];
+
+                if (student && allSessions.length > 0) {
+                    const yearStr = (student.year || '').toString().trim();
+                    const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
+                    const romanYear = romanMap[yearStr] || yearStr;
+                    const dept = (student.department || '').trim().toUpperCase();
+                    const sec = (student.section || '').trim().toUpperCase();
+
+                    matchAnalysis = allSessions.map(s => {
+                        const sessClass = (s.class_name || '').trim().toUpperCase();
+                        const sessSec = (s.section || '').trim().toUpperCase();
+                        const studentClassRoman = `${romanYear} ${dept}`;
+                        const studentClassRaw = `${yearStr} ${dept}`;
+
+                        return {
+                            sessionId: s.session_id,
+                            sessionClass: s.class_name,
+                            sessionSection: s.section,
+                            studentClassRoman,
+                            studentClassRaw,
+                            studentSection: sec,
+                            classMatchRoman: sessClass === studentClassRoman.toUpperCase(),
+                            classMatchRaw: sessClass === studentClassRaw.toUpperCase(),
+                            classContainsDept: sessClass.includes(dept),
+                            sectionMatch: sessSec === sec,
+                            wouldMatch: (sessClass === studentClassRoman.toUpperCase() || sessClass === studentClassRaw.toUpperCase()) && sessSec === sec,
+                            status: s.status,
+                            expired: s.expires_at ? new Date(s.expires_at) < new Date() : 'no_expiry'
+                        };
+                    });
+                }
+
+                return sendJSON({
+                    student: student ? { id: student.student_id, year: student.year, department: student.department, section: student.section, class_name: student.class_name } : 'NOT FOUND',
+                    activeSessions: allSessions.length,
+                    todaySessions: todaySessions.length,
+                    sessions: allSessions,
+                    todayAll: todaySessions,
+                    matchAnalysis,
+                    serverTime: new Date().toISOString()
+                });
+            } catch (err) {
+                return sendJSON({ error: err.message }, 500);
+            }
+        }
+
         if (path === '/debug/active-sessions' && req.method === 'GET') {
             try {
                 await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
@@ -76,7 +155,7 @@ export default async (req, res) => {
                     proximity VARCHAR(50) DEFAULT 'Unknown',
                     last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )`);
-                
+
                 const { rows } = await pool.query(`
                     SELECT student_id, proximity, last_heartbeat,
                            EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) as age_seconds
@@ -98,12 +177,12 @@ export default async (req, res) => {
                     proximity VARCHAR(50) DEFAULT 'Unknown',
                     last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )`);
-                
+
                 const courseId = 'CS301';
                 const yearStr = 'II';
                 const dept = 'CSE';
                 const sectionStr = 'A';
-                
+
                 const { rows } = await pool.query(`
                     SELECT 
                         s.student_id AS "rollNo",
@@ -123,7 +202,7 @@ export default async (req, res) => {
                     ORDER BY s.student_id ASC LIMIT 10`,
                     [courseId, yearStr, dept, sectionStr]
                 );
-                
+
                 return sendJSON({ success: true, sampleRows: rows });
             } catch (err) {
                 return sendJSON({ success: false, error: err.message }, 500);
@@ -150,53 +229,175 @@ export default async (req, res) => {
             return sendJSON({ success: true, classes: rows });
         }
 
+        // DEBUG: View all sessions
+        if (path === '/debug/sessions' && req.method === 'GET') {
+            try {
+                const { rows } = await pool.query('SELECT * FROM sessions ORDER BY created_at DESC LIMIT 50');
+                const { rows: students } = await pool.query('SELECT student_id, year, department, section FROM students LIMIT 5');
+                return sendJSON({
+                    success: true,
+                    count: rows.length,
+                    sessions: rows,
+                    sample_students: students,
+                    server_time: new Date().toISOString()
+                });
+            } catch (err) {
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
         // ============================================================================
-        // ATTENDANCE ACTIVE SESSION & PROXIMITY TRACKING (Ultra-fast <500ms)
+        // ATTENDANCE ACTIVE SESSION & PROXIMITY TRACKING
         // ============================================================================
         if (path === '/attendance/active-session' && req.method === 'GET') {
             const { studentId, proximity, isOnline } = params;
 
             try {
-                // IMMEDIATE RESPONSE: Return before any database operations complete
-                // This ensures frontend gets response within <500ms
-                const response = { success: true, session: null };
-
-                // Fire-and-forget: Process heartbeat asynchronously WITHOUT WAITING
-                (async () => {
-                    try {
-                        if (isOnline === 'true') {
-                            // Ultra-fast UPSERT: Don't validate student, just insert/update
-                            await pool.query(
-                                `INSERT INTO active_sessions (student_id, proximity, last_heartbeat)
-                                 VALUES ($1, $2, CURRENT_TIMESTAMP)
-                                 ON CONFLICT (student_id) DO UPDATE SET 
-                                    proximity = $2,
-                                    last_heartbeat = CURRENT_TIMESTAMP`,
-                                [studentId, proximity || 'Unknown']
-                            );
-                        } else if (isOnline === 'false') {
-                            // Quick logout: Delete directly
-                            await pool.query(
-                                'DELETE FROM active_sessions WHERE student_id = $1',
-                                [studentId]
-                            );
+                // Fire-and-forget: Process heartbeat update asynchronously (non-blocking)
+                if (isOnline !== undefined) {
+                    (async () => {
+                        try {
+                            if (isOnline === 'true') {
+                                await pool.query(
+                                    `INSERT INTO active_sessions (student_id, proximity, last_heartbeat)
+                                     VALUES ($1, $2, CURRENT_TIMESTAMP)
+                                     ON CONFLICT (student_id) DO UPDATE SET 
+                                        proximity = $2,
+                                        last_heartbeat = CURRENT_TIMESTAMP`,
+                                    [studentId, proximity || 'Unknown']
+                                );
+                            } else if (isOnline === 'false') {
+                                await pool.query(
+                                    'DELETE FROM active_sessions WHERE student_id = $1',
+                                    [studentId]
+                                );
+                            }
+                            if (Math.random() < 0.1) {
+                                pool.query(
+                                    `DELETE FROM active_sessions 
+                                     WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 120`
+                                ).catch(err => {});
+                            }
+                        } catch (err) {
+                            console.error('[HEARTBEAT-BG] Error:', err.message);
                         }
+                    })();
+                }
 
-                        // Run cleanup EVERY 10 heartbeats (not every request)
-                        // This prevents table bloat without slowing down responses
-                        if (Math.random() < 0.1) {
-                            pool.query(
-                                `DELETE FROM active_sessions 
-                                 WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 120`
-                            ).catch(err => console.log('[CLEANUP] Error:', err.message));
+                // ALWAYS check database for active faculty sessions
+                const { rows: studentRows } = await pool.query(
+                    'SELECT year, department, section FROM students WHERE student_id = $1',
+                    [studentId]
+                );
+
+                if (studentRows.length === 0) {
+                    return sendJSON({ success: true, session: null, debug: 'Student not found in DB' });
+                }
+
+                const { year, department, section } = studentRows[0];
+
+                // Normalize year: "2" -> "II", keep "II" as "II"
+                let yearStr = (year || '').toString().trim();
+                let romanYear = yearStr;
+                const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
+                if (romanMap[yearStr]) romanYear = romanMap[yearStr];
+                // Also handle reverse: "II" -> "2" etc for raw matching
+                const reverseRomanMap = { 'I': '1', 'II': '2', 'III': '3', 'IV': '4' };
+                let numericYear = reverseRomanMap[yearStr] || yearStr;
+
+                const dept = (department || '').toString().trim().toUpperCase();
+                const sec = (section || '').toString().trim().toUpperCase();
+
+                // Build all possible class_name variations
+                const classVariations = [
+                    `${romanYear} ${dept}`,
+                    `${numericYear} ${dept}`,  
+                    `${yearStr} ${dept}`,
+                    `${romanYear} ${department}`,
+                    `${yearStr} ${department}`,
+                    dept  // Just department alone
+                ].map(v => v.trim().toUpperCase()).filter(v => v.length > 0);
+                
+                // Remove duplicates
+                const uniqueClasses = [...new Set(classVariations)];
+
+                console.log(`[SESSION-CHECK] Student ${studentId}: year='${yearStr}', roman='${romanYear}', dept='${dept}', sec='${sec}', classVariations=${JSON.stringify(uniqueClasses)}`);
+
+                // STRATEGY 1: Try matching with ALL possible class name variations
+                const placeholders = uniqueClasses.map((_, i) => `$${i + 1}`).join(', ');
+                const sectionIdx = uniqueClasses.length + 1;
+
+                const { rows: activeSessions } = await pool.query(`
+                    SELECT s.session_id, s.course_id, c.course_name, s.otp, s.status, s.expires_at,
+                           s.class_name, s.section as session_section
+                    FROM sessions s
+                    LEFT JOIN courses c ON s.course_id = c.course_id
+                    WHERE TRIM(UPPER(s.class_name)) IN (${placeholders})
+                      AND TRIM(UPPER(s.section)) = TRIM(UPPER($${sectionIdx}))
+                      AND (s.status = 'active' OR s.expires_at > CURRENT_TIMESTAMP)
+                    ORDER BY s.created_at DESC
+                    LIMIT 1
+                `, [...uniqueClasses, sec]);
+
+                if (activeSessions.length > 0) {
+                    const session = activeSessions[0];
+                    console.log(`[SESSION-MATCH] Found session ${session.session_id} for ${studentId}: ${session.course_name}`);
+                    return sendJSON({
+                        success: true,
+                        session: {
+                            courseId: session.course_id,
+                            courseName: session.course_name || session.course_id,
+                            otp: session.otp,
+                            sessionId: session.session_id,
+                            expiry: session.expires_at ? new Date(session.expires_at).getTime() : (Date.now() + 120000)
                         }
-                    } catch (err) {
-                        console.error('[HEARTBEAT-BG] Error:', err.message);
+                    });
+                }
+
+                // STRATEGY 2: If no match by class, check ALL active sessions (maybe class format is unexpected)
+                const { rows: anySessions } = await pool.query(`
+                    SELECT s.session_id, s.course_id, c.course_name, s.otp, s.status, s.expires_at,
+                           s.class_name, s.section as session_section
+                    FROM sessions s
+                    LEFT JOIN courses c ON s.course_id = c.course_id
+                    WHERE (s.status = 'active' OR s.expires_at > CURRENT_TIMESTAMP)
+                    ORDER BY s.created_at DESC
+                    LIMIT 5
+                `);
+
+                if (anySessions.length > 0) {
+                    // Try fuzzy matching: department contains, section matches
+                    for (const sess of anySessions) {
+                        const sessClass = (sess.class_name || '').toUpperCase().trim();
+                        const sessSec = (sess.session_section || '').toUpperCase().trim();
+                        
+                        // Check if department is contained in session class AND section matches
+                        const deptMatch = sessClass.includes(dept);
+                        const secMatch = sessSec === sec;
+                        
+                        if (deptMatch && secMatch) {
+                            console.log(`[SESSION-FUZZY] Fuzzy match for ${studentId}: session class='${sessClass}' contains dept='${dept}', sec match='${secMatch}'`);
+                            return sendJSON({
+                                success: true,
+                                session: {
+                                    courseId: sess.course_id,
+                                    courseName: sess.course_name || sess.course_id,
+                                    otp: sess.otp,
+                                    sessionId: sess.session_id,
+                                    expiry: sess.expires_at ? new Date(sess.expires_at).getTime() : (Date.now() + 120000)
+                                }
+                            });
+                        }
                     }
-                })();
 
-                // Send response IMMEDIATELY (do not await background tasks)
-                return sendJSON(response);
+                    // Log ALL active sessions for debugging
+                    console.log(`[SESSION-NOMATCH] ${anySessions.length} active sessions exist but none match student ${studentId}(${yearStr}/${dept}/${sec}):`);
+                    anySessions.forEach(s => {
+                        console.log(`  -> Session ${s.session_id}: class='${s.class_name}', section='${s.session_section}', course=${s.course_id}`);
+                    });
+                }
+
+                return sendJSON({ success: true, session: null });
 
             } catch (err) {
                 console.error('[ACTIVE-SESSION] Error:', err.message);
@@ -265,7 +466,7 @@ export default async (req, res) => {
                         scheduleRows.forEach(row => {
                             const key = `${row.day}-${row.period}`;
                             timetable[key] = row.course_name || row.course_id;
-                            
+
                             // Track unique course names for filtering
                             const courseKey = (row.course_name || row.course_id).toUpperCase();
                             if (!timetableCourses.includes(courseKey)) {
@@ -379,8 +580,72 @@ export default async (req, res) => {
         // ============================================================================
         // FACULTY GENERATE OTP - INLINE HANDLER
         // ============================================================================
+        // ============================================================================
+        // DIAGNOSTIC: Check why a specific student isn't matching a session
+        // ============================================================================
+        if (path === '/debug/diagnose-session' && req.method === 'GET') {
+            const { studentId } = params;
+            if (!studentId) return sendJSON({ error: 'studentId required' }, 400);
+
+            try {
+                // 1. Get Student Info
+                const { rows: students } = await pool.query('SELECT * FROM students WHERE student_id = $1', [studentId]);
+                if (students.length === 0) return sendJSON({ status: 'Student Not Found', studentId });
+
+                const student = students[0];
+                const studentClass = `${student.year} ${student.department}`.trim();
+
+                // 2. Get ALL active sessions (ignoring class)
+                const { rows: allSessions } = await pool.query(`
+                    SELECT * FROM sessions 
+                    WHERE status = 'active' OR expires_at > CURRENT_TIMESTAMP
+                `);
+
+                // 3. Analyze matches
+                const analysis = allSessions.map(session => {
+                    const classMatch = session.class_name.trim().toUpperCase() === studentClass.trim().toUpperCase();
+                    const sectionMatch = session.section.trim().toUpperCase() === student.section.trim().toUpperCase();
+
+                    // Detailed breakdown
+                    return {
+                        sessionId: session.session_id,
+                        sessionClass: session.class_name,
+                        studentClass: studentClass,
+                        classMatch,
+                        classMatchDebug: `'${session.class_name.trim().toUpperCase()}' === '${studentClass.trim().toUpperCase()}'`,
+                        sessionSection: session.section,
+                        studentSection: student.section,
+                        sectionMatch,
+                        status: session.status,
+                        expiresAt: session.expires_at,
+                        isExpired: new Date(session.expires_at) < new Date()
+                    };
+                });
+
+                return sendJSON({
+                    success: true,
+                    student: {
+                        id: student.student_id,
+                        class: studentClass,
+                        section: student.section,
+                        yearRaw: student.year
+                    },
+                    activeSessionsFound: allSessions.length,
+                    analysis
+                });
+
+            } catch (err) {
+                return sendJSON({ error: err.message }, 500);
+            }
+        }
+
+        // ============================================================================
+        // FACULTY GENERATE OTP - INLINE HANDLER
+        // ============================================================================
         if (path === '/faculty/generate-otp' && req.method === 'POST') {
             const { facultyId, courseId, year, department, section } = req.body;
+
+            console.log(`[OPT-DEBUG] Request: Course=${courseId}, Year=${year}, Dept=${department}, Section=${section}`);
 
             if (!courseId || !year || !section) {
                 return sendJSON({ success: false, error: 'courseId, year, and section are required' }, 400);
@@ -388,7 +653,7 @@ export default async (req, res) => {
 
             try {
                 const otp = Math.floor(100000 + Math.random() * 900000).toString();
-                const strictDuration = 10;
+                const strictDuration = 120; // Increased to 120 seconds (2 mins)
                 const expiresAt = new Date(Date.now() + strictDuration * 1000);
 
                 // Ensure course exists
@@ -407,6 +672,8 @@ export default async (req, res) => {
 
                 // Create session
                 const className = `${year} ${department}`.trim();
+                console.log(`[OTP-DEBUG] Creating Session: Class='${className}', Section='${section}', OTP=${otp}, Expires=${expiresAt.toISOString()}`);
+
                 await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
                     session_id SERIAL PRIMARY KEY, faculty_id VARCHAR(20),
                     course_id VARCHAR(20), class_name VARCHAR(50), section VARCHAR(10),
@@ -414,10 +681,11 @@ export default async (req, res) => {
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP
                 )`);
 
-                await pool.query(
-                    'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+                const insertRes = await pool.query(
+                    'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING session_id',
                     [facultyId || 'FAC001', courseId, className, section, otp, expiresAt]
                 );
+                console.log(`[OTP-DEBUG] Insert Success. New Session ID: ${insertRes.rows[0]?.session_id}`);
 
                 // Auto-enroll students
                 try {
@@ -516,13 +784,13 @@ export default async (req, res) => {
 
                 // Get timetable for this year/section
                 const yearKey = year.toString().toUpperCase().includes('IV') ? 'IV'
-                    : year.toString().toUpperCase().includes('III') ? 'III' 
-                    : year.toString().toUpperCase().includes('II') ? 'II' 
-                    : year.toString() === '4' ? 'IV'
-                    : year.toString() === '3' ? 'III'
-                    : year.toString() === '2' ? 'II'
-                    : 'II';
-                
+                    : year.toString().toUpperCase().includes('III') ? 'III'
+                        : year.toString().toUpperCase().includes('II') ? 'II'
+                            : year.toString() === '4' ? 'IV'
+                                : year.toString() === '3' ? 'III'
+                                    : year.toString() === '2' ? 'II'
+                                        : 'II';
+
                 const sectionTimetable = TIMETABLES[yearKey]?.[normSection] || {};
 
                 // Extract unique subject names from timetable
@@ -585,7 +853,7 @@ export default async (req, res) => {
                             last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                         )
                     `);
-                    
+
                     // Aggressively cleanup: Remove anything older than 2 minutes
                     await pool.query(
                         `DELETE FROM active_sessions 
