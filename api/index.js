@@ -53,9 +53,22 @@ export default async (req, res) => {
             params[key] = value;
         }
 
+        // DEBUG: Log all requests
+        if (process.env.DEBUG_REQUESTS === 'true') {
+            console.log(`[DEBUG] ${req.method} ${path} | Full URL: ${req.url}`);
+        }
+
         // ============================================================================
-        // DEBUG: View active sessions table
+        // DEBUG: View request details
         // ============================================================================
+        if (path === '/debug/request' && req.method === 'GET') {
+            return sendJSON({
+                url: req.url,
+                path,
+                method: req.method,
+                headers: req.headers
+            });
+        }
         if (path === '/debug/active-sessions' && req.method === 'GET') {
             try {
                 await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
