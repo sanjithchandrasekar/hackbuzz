@@ -4,7 +4,9 @@
  * This solves the 12 serverless function limit on Hobby plan
  */
 
-import { Pool } from 'pg';\n\nconst pool = new Pool({
+import { Pool } from 'pg';
+
+const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false }
 });
@@ -14,10 +16,29 @@ export default async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS,DELETE,PUT');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Content-Type', 'application/json');
+
+    // Add JSON helper
+    const sendJSON = (data, statusCode = 200) => {
+        res.statusCode = statusCode;
+        res.end(JSON.stringify(data));
+    };
 
     if (req.method === 'OPTIONS') {
-        return res.status(200).end();
+        res.statusCode = 200;
+        return res.end();
     }
+
+    // Parse JSON body if present
+    let body = {};
+    if (req.body) {
+        if (typeof req.body === 'string') {
+            try { body = JSON.parse(req.body); } catch (e) { body = {}; }
+        } else {
+            body = req.body;
+        }
+    }
+    req.body = body;
 
     try {
         const path = req.url.split('?')[0].replace('/api', '');
@@ -26,7 +47,7 @@ export default async (req, res) => {
         // HEALTH CHECK
         // ============================================================================
         if (path === '/health' || path === '/') {
-            return res.json({ success: true, timestamp: new Date().toISOString() });
+            return sendJSON({ success: true, timestamp: new Date().toISOString() });
         }
 
         // ============================================================================
@@ -34,14 +55,14 @@ export default async (req, res) => {
         // ============================================================================
         if (path === '/courses') {
             const { rows } = await pool.query('SELECT course_id, course_name FROM courses ORDER BY course_name');
-            return res.json({ success: true, courses: rows });
+            return sendJSON({ success: true, courses: rows });
         }
 
         if (path === '/classes') {
             const { rows } = await pool.query(
                 'SELECT DISTINCT year, department, section FROM students WHERE year IS NOT NULL ORDER BY year, department, section'
             );
-            return res.json({ success: true, classes: rows });
+            return sendJSON({ success: true, classes: rows });
         }
 
         // ============================================================================
@@ -51,15 +72,15 @@ export default async (req, res) => {
             // Delegate to student-login logic
             const { studentId, otp } = req.body;
             if (!studentId) {
-                return res.json({ success: false, error: 'Student ID required' });
+                return sendJSON({ success: false, error: 'Student ID required' });
             }
             // Direct validation without OTP for name-based login
             const { rows } = await pool.query('SELECT student_id, first_name, last_name FROM students WHERE student_id = $1', [studentId]);
             if (rows.length > 0) {
                 const student = rows[0];
-                return res.json({ success: true, student: { studentId: student.student_id, name: \`\${student.first_name} \${student.last_name}\` } });
+                return sendJSON({ success: true, student: { studentId: student.student_id, name: `${student.first_name} ${student.last_name}` } });
             }
-            return res.json({ success: false, error: 'Student not found' });
+            return sendJSON({ success: false, error: 'Student not found' });
         }
 
         // ============================================================================
@@ -68,9 +89,9 @@ export default async (req, res) => {
         if (path === '/faculty/login' && req.method === 'POST') {
             const { facultyName } = req.body;
             if (!facultyName) {
-                return res.json({ success: false, error: 'Faculty name required' });
+                return sendJSON({ success: false, error: 'Faculty name required' });
             }
-            return res.json({ success: true, faculty: { id: 'FAC001', name: facultyName } });
+            return sendJSON({ success: true, faculty: { id: 'FAC001', name: facultyName } });
         }
 
         // ============================================================================
@@ -125,10 +146,10 @@ export default async (req, res) => {
         // ============================================================================
         // 404 - NOT FOUND
         // ============================================================================
-        return res.status(404).json({ success: false, error: 'Endpoint not found: ' + path });
+        return sendJSON({ success: false, error: 'Endpoint not found: ' + path }, 404);
 
     } catch (error) {
         console.error('[API] Error:', error);
-        return res.status(500).json({ success: false, error: 'Server Error: ' + error.message });
+        return sendJSON({ success: false, error: 'Server Error: ' + error.message }, 500);
     }
 };
