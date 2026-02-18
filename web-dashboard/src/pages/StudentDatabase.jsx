@@ -37,7 +37,6 @@ const StudentDatabase = () => {
 
     const filtered = React.useMemo(() => {
         if (!Array.isArray(students)) return [];
-        setCurrentPage(1); // Reset to page 1 on search/filter change
         return students.filter(s => {
             if (!s) return false;
             const rollNo = (s.student_id || '').toLowerCase();
@@ -51,6 +50,11 @@ const StudentDatabase = () => {
             return matchesSearch && matchesYear && matchesDept && matchesSec;
         });
     }, [students, search, yearFilter, deptFilter, secFilter]);
+
+    // Reset to page 1 when filters change
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [search, yearFilter, deptFilter, secFilter]);
 
     const paginatedStudents = React.useMemo(() => {
         const startIndex = (currentPage - 1) * rowsPerPage;

@@ -44,7 +44,6 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                     }
 
                     // Normalize course names to match Timetable
-                    // Normalize course names to match Timetable
                     const getShortName = (name) => {
                         const n = name ? name.toUpperCase() : '';
                         if (n.includes('LAB')) {
@@ -112,7 +111,6 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         }
                     });
 
-                    // Recalculate percentages
                     // Recalculate percentages
                     const finalCourses = Object.values(mergedMap).map(c => {
                         const total = Number(c.total_sessions) || 0;
