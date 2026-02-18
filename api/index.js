@@ -179,14 +179,32 @@ export default async (req, res) => {
         }
 
         // ============================================================================
-        // FACULTY LOGIN REDIRECT
+        // FACULTY LOGIN - INLINE HANDLER
         // ============================================================================
-        if (path === '/faculty/login' && req.method === 'POST') {
-            const { facultyName } = req.body;
-            if (!facultyName) {
-                return sendJSON({ success: false, error: 'Faculty name required' });
+        if (path === '/faculty-login' && req.method === 'POST') {
+            const { name } = req.body;
+            if (!name || !name.trim()) {
+                return sendJSON({ success: false, error: 'Faculty Name required' }, 400);
             }
-            return sendJSON({ success: true, faculty: { id: 'FAC001', name: facultyName } });
+
+            try {
+                // Try exact match first
+                let { rows } = await pool.query('SELECT * FROM faculty WHERE name = $1', [name.trim()]);
+                
+                // Try case-insensitive partial match as fallback
+                if (rows.length === 0) {
+                    ({ rows } = await pool.query('SELECT * FROM faculty WHERE name ILIKE $1', [`%${name.trim()}%`]));
+                }
+
+                if (rows.length > 0) {
+                    return sendJSON({ success: true, faculty: rows[0] });
+                }
+
+                return sendJSON({ success: false, error: `Faculty Name '${name}' not found.` }, 401);
+            } catch (e) {
+                console.error('[FACULTY LOGIN] Error:', e.message);
+                return sendJSON({ success: false, error: e.message }, 500);
+            }
         }
 
         // ============================================================================
