@@ -44,27 +44,32 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                     }
 
                     // Normalize course names to match Timetable
+                    // Normalize course names to match Timetable
                     const getShortName = (name) => {
                         const n = name ? name.toUpperCase() : '';
                         if (n.includes('LAB')) {
-                            if (n.includes('DATA') || n.includes('DBMS')) return 'DBMS LAB';
-                            if (n.includes('FULL') || n.includes('FSD')) return 'FSD LAB';
-                            if (n.includes('PERS') || n.includes('PPF')) return 'PPF LAB';
-                            if (n.includes('CS') || n.includes('CASE')) return 'CS LAB';
+                            if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS LAB';
+                            if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD LAB';
+                            if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF LAB';
+                            if (n.includes('CASE') || (n.includes('CS') && n.includes('LAB'))) return 'CS LAB';
+                            if (n.includes('MICRO') || n.includes('MP')) return 'MP LAB';
                             return name;
                         }
-                        if (n.includes('FULL') || n.includes('FSD')) return 'FSD';
-                        if (n.includes('DATA') || n.includes('DBMS')) return 'DBMS';
+
+                        // Theory Courses
+                        if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD';
+                        if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS';
                         if (n.includes('ALGO') || n.includes('DESIGN') || n.includes('DAA')) return 'DAA';
                         if (n.includes('OPERATING') || n.includes('OS')) return 'OS';
-                        if (n.includes('PERS') || n.includes('PPF')) return 'PPF';
-                        // PST - I logic adjusted to match timetable
+                        if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF';
                         if (n.includes('SKILL') || n.includes('PST')) return 'PST - I';
                         if (n.includes('MICRO') || n.includes('MP')) return 'MP';
                         if (n.includes('DIGITAL') || n.includes('DMP')) return 'DMP';
                         if (n.includes('SPD')) return 'SPD';
                         if (n.includes('COUNS')) return 'COUNS';
                         if (n.includes('LIB')) return 'LIB';
+                        if (n.includes('SQT')) return 'SQT';
+
                         return name;
                     };
 
@@ -108,11 +113,17 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                     });
 
                     // Recalculate percentages
+                    // Recalculate percentages
                     const finalCourses = Object.values(mergedMap).map(c => {
-                        const total = c.total_sessions;
-                        const attended = c.attended_sessions;
-                        const pct = total === 0 ? 0 : ((attended / total) * 100).toFixed(2);
-                        return { ...c, attendance_percentage: pct };
+                        const total = Number(c.total_sessions) || 0;
+                        const attended = Number(c.attended_sessions) || 0;
+                        const pct = total === 0 ? (attended > 0 ? 100 : 0) : ((attended / total) * 100);
+                        return {
+                            ...c,
+                            attendance_percentage: Number(pct).toFixed(2),
+                            total_sessions: total,
+                            attended_sessions: attended
+                        };
                     });
 
                     setData({ ...result, courses: finalCourses });
@@ -127,6 +138,7 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                 }
                 setLoading(false);
             } catch (err) {
+                console.error("Dashboard fetch error:", err);
                 setError('Connection error');
             } finally {
                 setLoading(false);
@@ -135,8 +147,8 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
         fetchDashboard();
 
-        // Auto-refresh dashboard every 30 seconds to pick up new attendance
-        const refreshInterval = setInterval(fetchDashboard, 30000);
+        // Auto-refresh dashboard every 5 seconds (faster updates)
+        const refreshInterval = setInterval(fetchDashboard, 5000);
         return () => clearInterval(refreshInterval);
     }, [student.studentId]);
 

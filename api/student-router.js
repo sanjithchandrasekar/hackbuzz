@@ -31,20 +31,21 @@ async function handleDashboard(req, res, studentId) {
         let courses = [];
         try {
             const coursesResult = await pool.query(`
-                SELECT c.course_id, c.course_code, c.course_name,
-                    COALESCE(e.total_sessions, 0) as total_sessions,
-                    COALESCE(e.attended_sessions, 0) as attended_sessions,
-                    COALESCE(e.attendance_percentage, 0) as attendance_percentage
-                FROM courses c
-                JOIN student_enrollment e ON c.course_id = e.course_id AND e.student_id = $1
-                ORDER BY c.course_code
+                SELECT se.course_id, 
+                    COALESCE(c.course_name, se.course_id) as course_name,
+                    COALESCE(se.total_sessions, 0) as total_sessions,
+                    COALESCE(se.attended_sessions, 0) as attended_sessions,
+                    COALESCE(se.attendance_percentage, 0) as attendance_percentage
+                FROM student_enrollment se
+                LEFT JOIN courses c ON se.course_id = c.course_id
+                WHERE se.student_id = $1
+                ORDER BY COALESCE(c.course_name, se.course_id)
             `, [studentId]);
             courses = coursesResult.rows;
+            console.log(`[STUDENT DASH] Found ${courses.length} enrolled courses for ${studentId}:`, courses.map(c => `${c.course_name}(${c.total_sessions}/${c.attended_sessions})`));
         } catch (e) {
-            try {
-                const allCourses = await pool.query('SELECT course_id, course_code, course_name FROM courses ORDER BY course_code');
-                courses = allCourses.rows.map(c => ({ ...c, total_sessions: 0, attended_sessions: 0, attendance_percentage: 0 }));
-            } catch (e2) { courses = []; }
+            console.error('[STUDENT DASH] Courses query failed:', e.message);
+            courses = [];
         }
 
         let timetable = {};

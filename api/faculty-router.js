@@ -57,61 +57,74 @@ async function handleSubjects(req, res) {
         const normSection = normalizeSection(section);
         const yearStr = (year || '').toString().toUpperCase();
 
-        // 1. Try DATABASE Enrollment for this specific section
-        const { rows: enrollRows } = await pool.query(
-            `SELECT DISTINCT c.course_id, c.course_name
-             FROM student_enrollment se
-             JOIN students s ON se.student_id = s.student_id
-             JOIN courses c ON se.course_id = c.course_id
-             WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
-               AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
-               AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%' OR s.class_name ILIKE '%' || $3 || '%')
-             ORDER BY c.course_name`,
-            [year, department, normSection]
-        );
+        // Use a Map to deduplicate subjects by course_name (normalized) to align with USER perception
+        const subjectMap = new Map();
 
-        if (enrollRows.length > 0) {
-            return res.json({ success: true, subjects: enrollRows });
-        }
+        const addSubject = (id, name) => {
+            if (!id && !name) return;
+            const finalId = id || name;
+            const finalName = name || id;
+
+            // Deduplicate by NAME to avoid visual duplicates in the dropdown
+            const key = finalName.toUpperCase().trim();
+            const existing = subjectMap.get(key);
+
+            if (!existing) {
+                subjectMap.set(key, { course_id: finalId, course_name: finalName });
+            } else {
+                // If we have a collision, prefer the entry with a "real" ID (where ID != Name)
+                // This upgrades a fallback entry (DBMS, DBMS) to a DB entry (CS123, DBMS)
+                const isNewBetter = (finalId !== finalName) && (existing.course_id === existing.course_name);
+                if (isNewBetter) {
+                    subjectMap.set(key, { course_id: finalId, course_name: finalName });
+                }
+            }
+        };
+
+        // 1. Try DATABASE Enrollment for this specific section
+        try {
+            const { rows: enrollRows } = await pool.query(
+                `SELECT DISTINCT c.course_id, c.course_name
+                 FROM student_enrollment se
+                 JOIN students s ON se.student_id = s.student_id
+                 JOIN courses c ON se.course_id = c.course_id
+                 WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
+                   AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
+                   AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%' OR s.class_name ILIKE '%' || $3 || '%')`,
+                [year, department, normSection]
+            );
+            enrollRows.forEach(r => addSubject(r.course_id, r.course_name));
+        } catch (err) { console.error('Error fetching enrollment subjects:', err.message); }
 
         // 2. Try DATABASE Weekly Schedule
-        const { rows: schRows } = await pool.query(
-            `SELECT DISTINCT sws.course_id, sws.course_name
-             FROM student_weekly_schedule sws
-             JOIN students s ON sws.student_id = s.student_id
-             WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
-               AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
-               AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%' OR s.class_name ILIKE '%' || $3 || '%')
-             ORDER BY sws.course_name`,
-            [year, department, normSection]
-        );
+        try {
+            const { rows: schRows } = await pool.query(
+                `SELECT DISTINCT sws.course_id, sws.course_name
+                 FROM student_weekly_schedule sws
+                 JOIN students s ON sws.student_id = s.student_id
+                 WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
+                   AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
+                   AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%' OR s.class_name ILIKE '%' || $3 || '%')`,
+                [year, department, normSection]
+            );
+            schRows.forEach(r => addSubject(r.course_id, r.course_name));
+        } catch (err) { console.error('Error fetching schedule subjects:', err.message); }
 
-        if (schRows.length > 0) {
-            return res.json({
-                success: true, subjects: schRows.map(r => ({
-                    course_id: r.course_id || r.course_name,
-                    course_name: r.course_name
-                }))
-            });
-        }
+        // 3. Try DATABASE: Get courses from ANY section of same year/department (Fallback for common subjects)
+        try {
+            const { rows: deptYearRows } = await pool.query(
+                `SELECT DISTINCT c.course_id, c.course_name
+                 FROM student_enrollment se
+                 JOIN students s ON se.student_id = s.student_id
+                 JOIN courses c ON se.course_id = c.course_id
+                 WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
+                   AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)`,
+                [year, department]
+            );
+            deptYearRows.forEach(r => addSubject(r.course_id, r.course_name));
+        } catch (err) { console.error('Error fetching dept subjects:', err.message); }
 
-        // 3. Try DATABASE: Get courses from ANY section of same year/department
-        const { rows: deptYearRows } = await pool.query(
-            `SELECT DISTINCT c.course_id, c.course_name
-             FROM student_enrollment se
-             JOIN students s ON se.student_id = s.student_id
-             JOIN courses c ON se.course_id = c.course_id
-             WHERE (TRIM(UPPER(s.year)) = TRIM(UPPER($1)) OR s.year ILIKE $1)
-               AND (TRIM(UPPER(s.department)) = TRIM(UPPER($2)) OR s.department ILIKE $2)
-             ORDER BY c.course_name`,
-            [year, department]
-        );
-
-        if (deptYearRows.length > 0) {
-            return res.json({ success: true, subjects: deptYearRows });
-        }
-
-        // 3. Hardcoded Fallback
+        // 4. Hardcoded Fallback
         let timetable = null;
         if (yearStr.includes('IV') || yearStr === '4') timetable = TIMETABLES_YEAR_IV[normSection];
         else if (yearStr.includes('III') || yearStr === '3') timetable = TIMETABLES_YEAR_III[normSection];
@@ -123,28 +136,35 @@ async function handleSubjects(req, res) {
             // Dynamic resolution: Check if these names match any existing courses
             try {
                 const { rows: resolvedCourses } = await pool.query(
-                    'SELECT course_id, course_name FROM courses WHERE UPPER(course_name) = ANY($1::text[])',
+                    'SELECT course_id, course_name FROM courses WHERE UPPER(course_name) = ANY($1::text[]) OR UPPER(course_id) = ANY($1::text[])',
                     [uniqueNames.map(n => n.toUpperCase())]
                 );
 
-                if (resolvedCourses.length > 0) {
-                    const resolvedMap = new Map(resolvedCourses.map(c => [c.course_name.toUpperCase(), c]));
-                    const finalSubjects = uniqueNames.map(name => {
-                        const resolved = resolvedMap.get(name.toUpperCase());
-                        return resolved ? { course_id: resolved.course_id, course_name: resolved.course_name }
-                            : { course_id: name, course_name: name };
-                    });
-                    return res.json({ success: true, subjects: finalSubjects });
-                }
-            } catch (err) {
-                return res.json({ success: true, subjects: uniqueNames.map(name => ({ course_id: name, course_name: name })) });
-            }
+                const resolvedMap = new Map();
+                resolvedCourses.forEach(c => {
+                    resolvedMap.set(c.course_name.toUpperCase(), c);
+                    resolvedMap.set(c.course_id.toUpperCase(), c);
+                });
 
-            // Simple name fallback
-            return res.json({ success: true, subjects: uniqueNames.map(name => ({ course_id: name, course_name: name })) });
+                uniqueNames.forEach(name => {
+                    const resolved = resolvedMap.get(name.toUpperCase());
+                    if (resolved) {
+                        addSubject(resolved.course_id, resolved.course_name);
+                    } else {
+                        addSubject(name, name);
+                    }
+                });
+            } catch (err) {
+                // If resolution fails, just add raw names
+                uniqueNames.forEach(name => addSubject(name, name));
+            }
         }
 
-        return res.json({ success: true, subjects: [] });
+        const sortedSubjects = Array.from(subjectMap.values()).sort((a, b) =>
+            a.course_name.localeCompare(b.course_name)
+        );
+
+        return res.json({ success: true, subjects: sortedSubjects });
 
     } catch (error) {
         console.error('Faculty subjects error:', error);
@@ -155,7 +175,7 @@ async function handleSubjects(req, res) {
 async function handleGenerateOtp(req, res) {
     try {
         const { facultyId, courseId, year, department, section } = req.body;
-        
+
         if (!courseId || !year || !section) {
             return res.status(400).json({ success: false, error: 'courseId, year, and section are required' });
         }
@@ -170,7 +190,7 @@ async function handleGenerateOtp(req, res) {
                 'SELECT course_id FROM courses WHERE course_id = $1',
                 [courseId]
             );
-            
+
             if (courseCheck.length === 0) {
                 console.log(`[OTP] Auto-creating missing course: ${courseId}`);
                 await pool.query(
@@ -181,6 +201,26 @@ async function handleGenerateOtp(req, res) {
         } catch (courseErr) {
             console.error('[OTP] Course validation/creation failed:', courseErr.message);
             return res.status(400).json({ success: false, error: 'Failed to validate course' });
+        }
+
+        // Step 1.5: CREATE SESSION (Critical for students to see it)
+        const className = `${year} ${department}`.trim();
+        try {
+            await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
+                session_id SERIAL PRIMARY KEY, faculty_id VARCHAR(20),
+                course_id VARCHAR(20), class_name VARCHAR(50), section VARCHAR(10),
+                otp VARCHAR(10), status VARCHAR(20) DEFAULT 'active',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP
+            )`);
+
+            await pool.query(
+                'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+                [facultyId || 'FAC001', courseId, className, section, otp, expiresAt]
+            );
+            console.log(`[OTP] Created session for ${className} - ${section}`);
+        } catch (sessErr) {
+            console.error('[OTP] Session creation failed:', sessErr.message);
+            return res.status(500).json({ success: false, error: 'Failed to start session' });
         }
 
         // Step 2: AUTO-ENROLL STUDENTS
@@ -266,7 +306,7 @@ async function handleClassData(req, res) {
                     'SELECT course_id FROM courses WHERE course_id = $1',
                     [courseId]
                 );
-                
+
                 if (courseCheck.length === 0) {
                     await pool.query(
                         'INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, $3, 3, true)',
@@ -323,7 +363,14 @@ async function handleClassData(req, res) {
                 CONCAT(s.first_name, ' ', s.last_name) AS name,
                 COALESCE(se.attendance_percentage, 0) AS percentage,
                 COALESCE(se.total_sessions, 0) AS total,
-                COALESCE(se.attended_sessions, 0) AS attended
+                COALESCE(se.attended_sessions, 0) AS attended,
+                EXISTS(
+                    SELECT 1 FROM attendance_records AR
+                    JOIN sessions sess ON AR.session_id = sess.session_id
+                    WHERE AR.student_id = s.student_id 
+                    AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
+                    AND sess.expires_at > NOW() - INTERVAL '15 minutes'
+                ) as "justCheckedIn"
             FROM students s
             LEFT JOIN student_enrollment se ON s.student_id = se.student_id
                 AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))

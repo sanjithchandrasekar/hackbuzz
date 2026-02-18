@@ -150,12 +150,15 @@ async function handleMark(req, res) {
                     );
                 }
 
-                // 3. Increment attended_sessions
+                // 3. Increment attended_sessions safely
                 await pool.query(
                     `UPDATE student_enrollment 
                      SET attended_sessions = attended_sessions + 1,
-                         attendance_percentage = ((attended_sessions + 1)::numeric / NULLIF(total_sessions, 0)) * 100
-                     WHERE student_id = $1 AND course_id = $2`,
+                         attendance_percentage = CASE 
+                            WHEN total_sessions > 0 THEN ((attended_sessions + 1)::numeric / total_sessions) * 100 
+                            ELSE 100 
+                         END
+                     WHERE student_id = $1::text AND (course_id = $2::text OR UPPER(course_id) = UPPER($2::text))`,
                     [studentId, session.rows[0].course_id]
                 );
             }
