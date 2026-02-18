@@ -6,7 +6,7 @@
     "framework": "create-react-app",
     "functions": {
         "api/index.js": {
-            "includeFiles": "api/routers/**"
+            "includeFiles": "lib_routers/**"
         }
     },
     "build": {

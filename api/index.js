@@ -70,7 +70,7 @@ export default async (req, res) => {
         // ============================================================================
         if (path.startsWith('/student')) {
             try {
-                const { default: studentHandler } = await import('./routers/student-router.js');
+                const { default: studentHandler } = await import('../lib_routers/student-router.js');
                 return studentHandler(req, res);
             } catch (e) {
                 console.error('[STUDENT] Router error:', e.message);
@@ -94,7 +94,7 @@ export default async (req, res) => {
         // ============================================================================
         if (path.startsWith('/faculty/')) {
             try {
-                const { default: facultyHandler } = await import('./routers/faculty-router.js');
+                const { default: facultyHandler } = await import('../lib_routers/faculty-router.js');
                 return facultyHandler(req, res);
             } catch (e) {
                 console.error('[FACULTY] Router error:', e.message);
@@ -104,7 +104,7 @@ export default async (req, res) => {
 
         if (path.startsWith('/attendance/')) {
             try {
-                const { default: attendanceHandler } = await import('./routers/attendance-router.js');
+                const { default: attendanceHandler } = await import('../lib_routers/attendance-router.js');
                 return attendanceHandler(req, res);
             } catch (e) {
                 console.error('[ATTENDANCE] Router error:', e.message);
@@ -114,7 +114,7 @@ export default async (req, res) => {
 
         if (path.startsWith('/admin/')) {
             try {
-                const { default: adminHandler } = await import('./routers/admin-router.js');
+                const { default: adminHandler } = await import('../lib_routers/admin-router.js');
                 return adminHandler(req, res);
             } catch (e) {
                 console.error('[ADMIN] Router error:', e.message);
@@ -124,7 +124,7 @@ export default async (req, res) => {
 
         if (path.startsWith('/session/')) {
             try {
-                const { default: sessionHandler } = await import('./routers/session-router.js');
+                const { default: sessionHandler } = await import('../lib_routers/session-router.js');
                 return sessionHandler(req, res);
             } catch (e) {
                 console.error('[SESSION] Router error:', e.message);
