@@ -1227,8 +1227,8 @@ export default async (req, res) => {
 
                 // Insert attendance record
                 await pool.query(
-                    `INSERT INTO attendance_records (student_id, session_id, course_id, status, marked_at, verification_method)
-                     VALUES ($1::TEXT, $2::INTEGER, $3, 'present', NOW(), 'manual')`,
+                    `INSERT INTO attendance_records (student_id, session_id, course_id, status, marked_at)
+                     VALUES ($1::TEXT, $2::INTEGER, $3, 'present', NOW())`,
                     [studentIdStr, sessionIdInt, session.course_id]
                 );
 
