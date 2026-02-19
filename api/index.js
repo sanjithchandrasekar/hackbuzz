@@ -999,7 +999,7 @@ export default async (req, res) => {
                                 JOIN sessions sess ON ar.session_id = sess.session_id
                                 WHERE ar.student_id = s.student_id 
                                 AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
-                                AND (sess.status = 'active' OR sess.expires_at > NOW() - INTERVAL '30 minutes')
+                                AND sess.status = 'active'
                             ) AS "justCheckedIn"
                         FROM students s
                         LEFT JOIN student_enrollment se ON s.student_id = se.student_id

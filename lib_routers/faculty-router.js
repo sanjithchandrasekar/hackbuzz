@@ -381,7 +381,6 @@ async function handleClassData(req, res) {
                     WHERE AR.student_id = s.student_id 
                     AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
                     AND sess.status = 'active'
-                    AND sess.expires_at > NOW()
                 ) as "justCheckedIn",
                 CASE WHEN ash.student_id IS NOT NULL 
                      AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
