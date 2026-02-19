@@ -747,9 +747,40 @@ export default async (req, res) => {
                 }
 
                 return sendJSON({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
-                return sendJSON({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
             } catch (e) {
                 console.error('[FACULTY OTP] Error:', e.message);
+                return sendJSON({ success: false, error: e.message }, 500);
+            }
+        }
+
+        // ============================================================================
+        // FACULTY STOP SESSION - INLINE HANDLER
+        // ============================================================================
+        if (path === '/faculty/stop-session' && req.method === 'POST') {
+            try {
+                const { courseId, year, department, section } = req.body;
+
+                if (!courseId || !year || !section) {
+                    return sendJSON({ success: false, error: 'courseId, year, and section are required' }, 400);
+                }
+
+                const className = `${year} ${department}`.trim();
+
+                // Mark all active sessions for this course/class as expired
+                await pool.query(
+                    `UPDATE sessions SET status = 'expired', expires_at = NOW() 
+                     WHERE UPPER(course_id) = UPPER($1) 
+                     AND UPPER(class_name) = UPPER($2)
+                     AND UPPER(section) = UPPER($3)
+                     AND status = 'active'`,
+                    [courseId, className, section]
+                );
+
+                console.log(`[STOP] Session stopped for ${courseId} - ${className} - Section ${section}`);
+
+                return sendJSON({ success: true, message: 'Session stopped successfully' });
+            } catch (e) {
+                console.error('[FACULTY STOP] Error:', e.message);
                 return sendJSON({ success: false, error: e.message }, 500);
             }
         }
