@@ -73,6 +73,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     const [otp, setOtp] = useState(null);
     const [otpTimer, setOtpTimer] = useState(0);
     const [otpExpiry, setOtpExpiry] = useState(null);
+    const [sessionActive, setSessionActive] = useState(false); // Track if session is running (for manual marking)
 
     // Fetch courses on mount
     useEffect(() => {
@@ -146,8 +147,9 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     }, []);
 
     // OTP Countdown Timer (Synced with Server + Fallback)
+    // Session stays active until Stop Session is clicked
     useEffect(() => {
-        if (!otp) return;
+        if (!sessionActive) return;
 
         // 1. Precise Server Sync (Preferred)
         if (otpExpiry) {
@@ -155,11 +157,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 const now = Date.now() + serverOffset;
                 const remaining = Math.max(0, Math.ceil((otpExpiry - now) / 1000));
                 setOtpTimer(remaining);
-
-                if (remaining <= 0) {
-                    setOtp(null);
-                    setOtpExpiry(null);
-                }
+                // Don't clear OTP - session stays active for manual marking
             };
 
             updateTimer();
@@ -170,17 +168,11 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         // 2. Client-side Fallback (If backend not restarted)
         else if (otpTimer > 0) {
             const interval = setInterval(() => {
-                setOtpTimer((prev) => {
-                    if (prev <= 1) {
-                        setOtp(null);
-                        return 0;
-                    }
-                    return prev - 1;
-                });
+                setOtpTimer((prev) => Math.max(0, prev - 1));
             }, 1000);
             return () => clearInterval(interval);
         }
-    }, [otp, otpExpiry, otpTimer, serverOffset]);
+    }, [sessionActive, otpExpiry, otpTimer, serverOffset]);
 
     // Live Polling - Fast refresh for real-time online status
     useEffect(() => {
@@ -295,6 +287,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 const expiryTime = new Date(data.expiresAt).getTime();
                 setOtpExpiry(expiryTime);
                 setOtpTimer(Math.max(0, Math.ceil((expiryTime - Date.now()) / 1000)));
+                setSessionActive(true); // Session is now active
                 handleFetch(); // Auto-refresh the student list
             } else {
                 alert(data.error);
@@ -321,6 +314,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 setOtp(null);
                 setOtpExpiry(null);
                 setOtpTimer(0);
+                setSessionActive(false); // Session ended
                 handleFetch(true); // Refresh student list
             } else {
                 alert(data.error);
@@ -330,13 +324,24 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
 
     const handleManualAttendance = async (rollNo, isChecked) => {
         if (!isChecked) return; // Currently only supporting marking as present
+        if (!sessionActive) {
+            alert('No active session. Please generate OTP first.');
+            return;
+        }
         if (!window.confirm(`Mark ${rollNo} as Present manually?`)) return;
 
         try {
             const res = await fetch(`${API_BASE}/attendance/manual-mark`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ studentId: rollNo, otp: otp }) // Send current active OTP to identify session
+                body: JSON.stringify({ 
+                    studentId: rollNo, 
+                    otp: otp,
+                    courseId: subject,
+                    year: year,
+                    department: dept,
+                    section: section
+                })
             });
             const data = await res.json();
             if (data.success) {
@@ -490,7 +495,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
 
             {/* OTP Section */}
             <div className="otp-section-container" style={{ textAlign: 'center', marginBottom: 30, padding: '0 10px' }}>
-                {!otp ? (
+                {!sessionActive ? (
                     <button
                         onClick={handleGenerateOtp}
                         className="fetch-btn"
@@ -507,20 +512,36 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                     </button>
                 ) : (
                     <div className="otp-card">
-                        <div style={{ color: '#94a3b8', fontSize: 11, letterSpacing: 2, marginBottom: 10, textTransform: 'uppercase', fontWeight: 700 }}>
-                            Session Code ({otpTimer}s)
-                        </div>
-                        <div className="otp-card-code" style={{ fontSize: 64, fontWeight: '800', color: '#fff', letterSpacing: 8, fontFamily: 'monospace' }}>
-                            {otp}
-                        </div>
-                        <div style={{ height: 6, background: '#1e293b', borderRadius: 10, marginTop: 20, overflow: 'hidden' }}>
-                            <div style={{
-                                height: '100%',
-                                background: 'linear-gradient(to right, #ec4899, #8b5cf6)',
-                                width: `${(otpTimer / 10) * 100}%`,
-                                transition: 'width 1s linear'
-                            }} />
-                        </div>
+                        {otpTimer > 0 ? (
+                            <>
+                                <div style={{ color: '#94a3b8', fontSize: 11, letterSpacing: 2, marginBottom: 10, textTransform: 'uppercase', fontWeight: 700 }}>
+                                    Session Code ({otpTimer}s)
+                                </div>
+                                <div className="otp-card-code" style={{ fontSize: 64, fontWeight: '800', color: '#fff', letterSpacing: 8, fontFamily: 'monospace' }}>
+                                    {otp}
+                                </div>
+                                <div style={{ height: 6, background: '#1e293b', borderRadius: 10, marginTop: 20, overflow: 'hidden' }}>
+                                    <div style={{
+                                        height: '100%',
+                                        background: 'linear-gradient(to right, #ec4899, #8b5cf6)',
+                                        width: `${(otpTimer / 10) * 100}%`,
+                                        transition: 'width 1s linear'
+                                    }} />
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div style={{ color: '#f59e0b', fontSize: 13, letterSpacing: 2, marginBottom: 10, textTransform: 'uppercase', fontWeight: 700 }}>
+                                    ⚠️ OTP EXPIRED - MANUAL MODE
+                                </div>
+                                <div style={{ color: '#94a3b8', fontSize: 14, marginBottom: 15 }}>
+                                    You can still mark attendance manually using checkboxes below.
+                                </div>
+                                <div style={{ color: '#22c55e', fontSize: 16, fontWeight: 600 }}>
+                                    Session Active - Click "Stop Session" to end
+                                </div>
+                            </>
+                        )}
                     </div>
                 )}
             </div>

@@ -192,18 +192,43 @@ export default async (req, res) => {
             // Manual Mark Override by Faculty
             if (req.method !== 'POST') return res.status(405).json({ error: 'POST required' });
 
-            // Re-use handleMark logic but bypass OTP check if needed, or simulate it.
-            // For now, we will just call handleMark but we need to fetch sessionId from OTP first
             try {
-                const { studentId, otp } = req.body;
-                // Find session by OTP
-                const sessionRes = await pool.query("SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'", [otp]);
+                const { studentId, otp, courseId, year, department, section } = req.body;
+                let sessionId = null;
 
-                if (sessionRes.rows.length === 0) return res.status(404).json({ error: 'Invalid or Expired OTP Session' });
+                // First try to find session by OTP
+                if (otp) {
+                    const sessionRes = await pool.query(
+                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'", 
+                        [otp]
+                    );
+                    if (sessionRes.rows.length > 0) {
+                        sessionId = sessionRes.rows[0].session_id;
+                    }
+                }
+
+                // If no session found by OTP, find most recent active session for this class
+                if (!sessionId && courseId) {
+                    const className = `${year || ''} ${department || ''}`.trim();
+                    const recentSession = await pool.query(
+                        `SELECT session_id FROM sessions 
+                         WHERE UPPER(course_id) = UPPER($1) 
+                         AND status = 'active'
+                         ORDER BY created_at DESC LIMIT 1`,
+                        [courseId]
+                    );
+                    if (recentSession.rows.length > 0) {
+                        sessionId = recentSession.rows[0].session_id;
+                    }
+                }
+
+                if (!sessionId) {
+                    return res.status(404).json({ error: 'No active session found. Please start a session first.' });
+                }
 
                 // Inject sessionId and call handleMark
-                req.body.sessionId = sessionRes.rows[0].session_id;
-                req.body.manualOverride = true; // Bypass OTP check if needed
+                req.body.sessionId = sessionId;
+                req.body.manualOverride = true; // Bypass OTP check
 
                 await handleMark(req, res);
             } catch (e) {
