@@ -468,7 +468,24 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                     <h1 style={{ color: 'white', fontSize: 24, margin: 0 }}>Faculty Dashboard</h1>
                     <p style={{ color: '#94a3b8', margin: 0 }}>Welcome, {faculty.name}</p>
                 </div>
-                <button onClick={onLogout} className="logout-btn">Logout</button>
+                <div style={{ display: 'flex', gap: 10 }}>
+                    <button 
+                        onClick={handleStopSession} 
+                        style={{
+                            padding: '10px 20px',
+                            background: '#ef4444',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: 8,
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                            fontSize: 14
+                        }}
+                    >
+                        Stop Session
+                    </button>
+                    <button onClick={onLogout} className="logout-btn">Logout</button>
+                </div>
             </header>
 
             {/* OTP Section */}
@@ -504,22 +521,6 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                                 transition: 'width 1s linear'
                             }} />
                         </div>
-                        <button
-                            onClick={handleStopSession}
-                            style={{
-                                marginTop: 15,
-                                padding: '10px 25px',
-                                background: '#ef4444',
-                                color: '#fff',
-                                border: 'none',
-                                borderRadius: 8,
-                                cursor: 'pointer',
-                                fontWeight: 600,
-                                fontSize: 14
-                            }}
-                        >
-                            STOP SESSION
-                        </button>
                     </div>
                 )}
             </div>
