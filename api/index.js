@@ -880,11 +880,11 @@ export default async (req, res) => {
         // ============================================================================
         if (path === '/faculty/download-report' && req.method === 'GET') {
             try {
-                const { year, department, section, courseId, type } = req.query;
+                const { year, department, section, courseId, type } = params;
 
                 if (!year || !department || !section) {
                     res.setHeader('Content-Type', 'text/plain');
-                    res.status(400);
+                    res.statusCode = 400;
                     return res.end('Missing required fields: year, department, section');
                 }
 
@@ -901,7 +901,7 @@ export default async (req, res) => {
 
                 if (students.length === 0) {
                     res.setHeader('Content-Type', 'text/plain');
-                    res.status(404);
+                    res.statusCode = 404;
                     return res.end('No students found for this class.');
                 }
 
@@ -1009,13 +1009,13 @@ export default async (req, res) => {
                 // Send CSV
                 res.setHeader('Content-Type', 'text/csv');
                 res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-                res.status(200);
+                res.statusCode = 200;
                 return res.end(csvContent);
 
             } catch (e) {
                 console.error('[FACULTY DOWNLOAD] Error:', e.message);
                 res.setHeader('Content-Type', 'text/plain');
-                res.status(500);
+                res.statusCode = 500;
                 return res.end('Error generating report: ' + e.message);
             }
         }
@@ -1025,7 +1025,7 @@ export default async (req, res) => {
         // ============================================================================
         if (path === '/faculty/class-data' && req.method === 'GET') {
             try {
-                const { department, year, section, courseId } = req.query || {};
+                const { department, year, section, courseId } = params;
 
                 if (!year || !section) {
                     return sendJSON({ success: false, error: 'Year and Section are required' }, 400);
