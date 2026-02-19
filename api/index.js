@@ -876,6 +876,151 @@ export default async (req, res) => {
         }
 
         // ============================================================================
+        // FACULTY DOWNLOAD REPORT - INLINE HANDLER
+        // ============================================================================
+        if (path === '/faculty/download-report' && req.method === 'GET') {
+            try {
+                const { year, department, section, courseId, type } = req.query;
+
+                if (!year || !department || !section) {
+                    res.setHeader('Content-Type', 'text/plain');
+                    res.status(400);
+                    return res.end('Missing required fields: year, department, section');
+                }
+
+                // Fetch students
+                const { rows: students } = await pool.query(
+                    `SELECT student_id, first_name, last_name 
+                     FROM students 
+                     WHERE TRIM(UPPER(year)) = TRIM(UPPER($1)) 
+                       AND TRIM(UPPER(department)) = TRIM(UPPER($2)) 
+                       AND TRIM(UPPER(section)) = TRIM(UPPER($3))
+                     ORDER BY student_id`,
+                    [year, department, section]
+                );
+
+                if (students.length === 0) {
+                    res.setHeader('Content-Type', 'text/plain');
+                    res.status(404);
+                    return res.end('No students found for this class.');
+                }
+
+                let csvContent = '';
+                const filename = `${department}-${year}-${section}-${type}-${Date.now()}.csv`;
+
+                if (type === 'hourly' && courseId) {
+                    // --- HOURLY ATTENDANCE REPORT ---
+                    // Get all sessions for this course
+                    const { rows: sessions } = await pool.query(
+                        `SELECT session_id, created_at, course_id 
+                         FROM sessions 
+                         WHERE UPPER(course_id) = UPPER($1)
+                         ORDER BY created_at`,
+                        [courseId]
+                    );
+
+                    // Get all attendance records for these sessions
+                    const sessionIds = sessions.map(s => s.session_id);
+                    let records = [];
+                    if (sessionIds.length > 0) {
+                        const { rows: recordRows } = await pool.query(
+                            `SELECT session_id, student_id, status 
+                             FROM attendance_records 
+                             WHERE session_id = ANY($1::int[])`,
+                            [sessionIds]
+                        );
+                        records = recordRows;
+                    }
+
+                    // Header: Roll No, Name, Session 1, Session 2...
+                    let header = ['Roll No', 'Name'];
+                    sessions.forEach((s, idx) => {
+                        const d = new Date(s.created_at).toLocaleDateString();
+                        const t = new Date(s.created_at).toLocaleTimeString();
+                        header.push(`Session ${idx + 1} (${d} ${t})`);
+                    });
+                    csvContent += header.join(',') + '\n';
+
+                    // Rows
+                    students.forEach(student => {
+                        let row = [student.student_id, `${student.first_name} ${student.last_name}`];
+                        sessions.forEach(session => {
+                            const record = records.find(r => r.session_id === session.session_id && r.student_id === student.student_id);
+                            const status = record ? (record.status === 'present' ? 'P' : 'A') : 'A';
+                            row.push(status);
+                        });
+                        csvContent += row.join(',') + '\n';
+                    });
+
+                } else {
+                    // --- OVERALL ATTENDANCE REPORT ---
+                    let statsMap = {};
+                    const studentIds = students.map(s => s.student_id);
+
+                    if (courseId) {
+                        // For specific course
+                        const { rows: enrollment } = await pool.query(
+                            `SELECT student_id, attended_sessions, total_sessions, attendance_percentage 
+                             FROM student_enrollment 
+                             WHERE UPPER(course_id) = UPPER($1) AND student_id = ANY($2)`,
+                            [courseId, studentIds]
+                        );
+                        enrollment.forEach(e => statsMap[e.student_id] = e);
+                    } else {
+                        // Overall across all courses
+                        if (studentIds.length > 0) {
+                            const { rows: aggregates } = await pool.query(
+                                `SELECT student_id, SUM(attended_sessions) as att, SUM(total_sessions) as tot
+                                 FROM student_enrollment
+                                 WHERE student_id = ANY($1)
+                                 GROUP BY student_id`,
+                                [studentIds]
+                            );
+                            aggregates.forEach(row => {
+                                const total = parseInt(row.tot || 0);
+                                const attend = parseInt(row.att || 0);
+                                const pct = total > 0 ? ((attend / total) * 100).toFixed(2) : 0;
+                                statsMap[row.student_id] = {
+                                    total_sessions: total,
+                                    attended_sessions: attend,
+                                    attendance_percentage: pct
+                                };
+                            });
+                        }
+                    }
+
+                    // CSV Header
+                    csvContent = 'Roll No,Name,Attended,Total,Percentage\n';
+
+                    // Rows
+                    students.forEach(student => {
+                        const stats = statsMap[student.student_id] || { attended_sessions: 0, total_sessions: 0, attendance_percentage: 0 };
+                        const row = [
+                            student.student_id,
+                            `${student.first_name} ${student.last_name}`,
+                            stats.attended_sessions || 0,
+                            stats.total_sessions || 0,
+                            stats.attendance_percentage || 0
+                        ];
+                        csvContent += row.join(',') + '\n';
+                    });
+                }
+
+                // Send CSV
+                res.setHeader('Content-Type', 'text/csv');
+                res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+                res.status(200);
+                return res.end(csvContent);
+
+            } catch (e) {
+                console.error('[FACULTY DOWNLOAD] Error:', e.message);
+                res.setHeader('Content-Type', 'text/plain');
+                res.status(500);
+                return res.end('Error generating report: ' + e.message);
+            }
+        }
+
+        // ============================================================================
         // FACULTY CLASS DATA - INLINE HANDLER
         // ============================================================================
         if (path === '/faculty/class-data' && req.method === 'GET') {
