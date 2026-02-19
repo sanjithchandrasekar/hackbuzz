@@ -81,7 +81,7 @@ export default async (req, res) => {
                     'SELECT student_id, year, department, section, class_name FROM students WHERE student_id = $1',
                     [studentId || 'UNKNOWN']
                 );
-                
+
                 // 2. Get ALL active sessions
                 const { rows: allSessions } = await pool.query(`
                     SELECT session_id, course_id, class_name, section, otp, status, expires_at, created_at
@@ -189,7 +189,7 @@ export default async (req, res) => {
                         CONCAT(s.first_name, ' ', s.last_name) AS name,
                         COALESCE(se.attendance_percentage, 0) AS percentage,
                         CASE WHEN ash.student_id IS NOT NULL 
-                             AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 300
+                             AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
                              THEN true ELSE false END AS "isOnline",
                         COALESCE(ash.proximity, 'Unknown') AS proximity
                     FROM students s
@@ -275,8 +275,8 @@ export default async (req, res) => {
                             if (Math.random() < 0.1) {
                                 pool.query(
                                     `DELETE FROM active_sessions 
-                                     WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 120`
-                                ).catch(err => {});
+                                     WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 10`
+                                ).catch(err => { });
                             }
                         } catch (err) {
                             console.error('[HEARTBEAT-BG] Error:', err.message);
@@ -311,13 +311,13 @@ export default async (req, res) => {
                 // Build all possible class_name variations
                 const classVariations = [
                     `${romanYear} ${dept}`,
-                    `${numericYear} ${dept}`,  
+                    `${numericYear} ${dept}`,
                     `${yearStr} ${dept}`,
                     `${romanYear} ${department}`,
                     `${yearStr} ${department}`,
                     dept  // Just department alone
                 ].map(v => v.trim().toUpperCase()).filter(v => v.length > 0);
-                
+
                 // Remove duplicates
                 const uniqueClasses = [...new Set(classVariations)];
 
@@ -349,7 +349,7 @@ export default async (req, res) => {
                             courseName: session.course_name || session.course_id,
                             otp: session.otp,
                             sessionId: session.session_id,
-                            expiry: session.expires_at ? new Date(session.expires_at).getTime() : (Date.now() + 120000)
+                            expiry: session.expires_at ? new Date(session.expires_at).getTime() : (Date.now() + 10000)
                         }
                     });
                 }
@@ -370,11 +370,11 @@ export default async (req, res) => {
                     for (const sess of anySessions) {
                         const sessClass = (sess.class_name || '').toUpperCase().trim();
                         const sessSec = (sess.session_section || '').toUpperCase().trim();
-                        
+
                         // Check if department is contained in session class AND section matches
                         const deptMatch = sessClass.includes(dept);
                         const secMatch = sessSec === sec;
-                        
+
                         if (deptMatch && secMatch) {
                             console.log(`[SESSION-FUZZY] Fuzzy match for ${studentId}: session class='${sessClass}' contains dept='${dept}', sec match='${secMatch}'`);
                             return sendJSON({
@@ -384,7 +384,7 @@ export default async (req, res) => {
                                     courseName: sess.course_name || sess.course_id,
                                     otp: sess.otp,
                                     sessionId: sess.session_id,
-                                    expiry: sess.expires_at ? new Date(sess.expires_at).getTime() : (Date.now() + 120000)
+                                    expiry: sess.expires_at ? new Date(sess.expires_at).getTime() : (Date.now() + 10000)
                                 }
                             });
                         }
@@ -653,7 +653,7 @@ export default async (req, res) => {
 
             try {
                 const otp = Math.floor(100000 + Math.random() * 900000).toString();
-                const strictDuration = 120; // Increased to 120 seconds (2 mins)
+                const strictDuration = 10; // 10 seconds - synced across all devices
                 const expiresAt = new Date(Date.now() + strictDuration * 1000);
 
                 // Ensure course exists
@@ -671,8 +671,12 @@ export default async (req, res) => {
                 }
 
                 // Create session
-                const className = `${year} ${department}`.trim();
-                console.log(`[OTP-DEBUG] Creating Session: Class='${className}', Section='${section}', OTP=${otp}, Expires=${expiresAt.toISOString()}`);
+                const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
+                const yearStr = year.toString().trim();
+                const normalizedYear = romanMap[yearStr] || yearStr;
+                const className = `${normalizedYear} ${department}`.trim();
+
+                console.log(`[OTP-DEBUG] Creating Session: Class='${className}', Section='${section}', OTP=${otp}`);
 
                 await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
                     session_id SERIAL PRIMARY KEY, faculty_id VARCHAR(20),
@@ -687,17 +691,23 @@ export default async (req, res) => {
                 );
                 console.log(`[OTP-DEBUG] Insert Success. New Session ID: ${insertRes.rows[0]?.session_id}`);
 
-                // Auto-enroll students
+                // Semester calculation logic
+                const semesterNum =
+                    normalizedYear.includes('IV') ? 7 :
+                        normalizedYear.includes('III') ? 5 :
+                            normalizedYear.includes('II') ? 3 : 1;
+
+                // Auto-enroll students using robust year matching
                 try {
                     const { rowCount } = await pool.query(
                         `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                         SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
+                         SELECT student_id, $1, 0, 0, 0, NOW(), $5, '2025-2026'
                          FROM students
-                         WHERE TRIM(UPPER(year)) = TRIM(UPPER($2))
+                         WHERE (TRIM(UPPER(year)) = TRIM(UPPER($2)) OR TRIM(UPPER(year)) = TRIM(UPPER($6)))
                            AND TRIM(UPPER(department)) = TRIM(UPPER($3))
                            AND TRIM(UPPER(section)) = TRIM(UPPER($4))
                          ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
-                        [courseId, year, department, section]
+                        [courseId, normalizedYear, department, section, semesterNum, yearStr]
                     );
                     console.log(`[OTP] Auto-enrolled ${rowCount} students for ${courseId}`);
                 } catch (enrollErr) {
@@ -711,10 +721,10 @@ export default async (req, res) => {
                          FROM student_enrollment se
                          JOIN students s ON se.student_id = s.student_id
                          WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                           AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
+                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($2)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($5)))
                            AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
                            AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
-                        [courseId, year, department, section]
+                        [courseId, normalizedYear, department, section, yearStr]
                     );
 
                     const currentMax = maxRows[0]?.maxv || 0;
@@ -723,19 +733,20 @@ export default async (req, res) => {
                     await pool.query(
                         `UPDATE student_enrollment se
                          SET total_sessions = $1,
-                             attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
+                             attendance_percentage = (attended_sessions::numeric / NULLIF($1, 0)) * 100
                          FROM students s
                          WHERE se.student_id = s.student_id
-                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3))
-                           AND TRIM(UPPER(s.year)) = TRIM(UPPER($4))
-                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($5))
-                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))`,
-                        [newTotal, newTotal, courseId, year, department, section]
+                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($2))
+                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($3)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($6)))
+                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($4))
+                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($5))`,
+                        [newTotal, courseId, normalizedYear, department, section, yearStr]
                     );
                 } catch (syncErr) {
                     console.error('[OTP] Sync failed:', syncErr.message);
                 }
 
+                return sendJSON({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
                 return sendJSON({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
             } catch (e) {
                 console.error('[FACULTY OTP] Error:', e.message);
@@ -854,10 +865,10 @@ export default async (req, res) => {
                         )
                     `);
 
-                    // Aggressively cleanup: Remove anything older than 2 minutes
+                    // Cleanup: Remove anything older than 10 seconds
                     await pool.query(
                         `DELETE FROM active_sessions 
-                         WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 120`
+                         WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 10`
                     );
                 } catch (tableErr) {
                     console.log('[TABLE] Warning during cleanup:', tableErr.message);
@@ -949,9 +960,16 @@ export default async (req, res) => {
                             COALESCE(se.total_sessions, 0) AS total,
                             COALESCE(se.attended_sessions, 0) AS attended,
                             CASE WHEN ash.student_id IS NOT NULL 
-                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 120
+                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
                                  THEN true ELSE false END AS "isOnline",
-                            COALESCE(ash.proximity, 'Unknown') AS proximity
+                            COALESCE(ash.proximity, 'Unknown') AS proximity,
+                            EXISTS(
+                                SELECT 1 FROM attendance_records ar
+                                JOIN sessions sess ON ar.session_id = sess.session_id
+                                WHERE ar.student_id = s.student_id 
+                                AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
+                                AND (sess.status = 'active' OR sess.expires_at > NOW() - INTERVAL '30 minutes')
+                            ) AS "justCheckedIn"
                         FROM students s
                         LEFT JOIN student_enrollment se ON s.student_id = se.student_id
                             AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
@@ -984,9 +1002,10 @@ export default async (req, res) => {
                             COUNT(DISTINCT se.course_id) AS courseCount,
                             COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage,
                             CASE WHEN ash.student_id IS NOT NULL 
-                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 120
+                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
                                  THEN true ELSE false END AS "isOnline",
-                            COALESCE(ash.proximity, 'Unknown') AS proximity
+                            COALESCE(ash.proximity, 'Unknown') AS proximity,
+                            false AS "justCheckedIn"
                         FROM students s
                         LEFT JOIN student_enrollment se ON s.student_id = se.student_id
                         LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
@@ -1018,13 +1037,121 @@ export default async (req, res) => {
             }
         }
 
-        if (path.startsWith('/attendance/')) {
+        // ============================================================================
+        // ATTENDANCE: MARK ATTENDANCE (Inline for reliability)
+        // ============================================================================
+        if (path === '/attendance/mark' && req.method === 'POST') {
             try {
-                const { default: attendanceHandler } = await import('../lib_routers/attendance-router.js');
-                return attendanceHandler(req, res);
+                const { studentId, sessionId, otp } = req.body;
+                if (!studentId || !sessionId) {
+                    return sendJSON({ success: false, error: 'studentId and sessionId required' }, 400);
+                }
+
+                // Ensure sessionId is an integer
+                const sessionIdInt = parseInt(sessionId, 10);
+                const studentIdStr = String(studentId).trim();
+                
+                console.log(`[ATTENDANCE-MARK] Request: Student=${studentIdStr}, Session=${sessionIdInt}, OTP=${otp}`);
+
+                // 1. Validate Session
+                const { rows: sessionRows } = await pool.query(
+                    "SELECT * FROM sessions WHERE session_id = $1::INTEGER AND (status = 'active' OR expires_at > CURRENT_TIMESTAMP)",
+                    [sessionIdInt]
+                );
+
+                if (sessionRows.length === 0) {
+                    console.error(`[ATTENDANCE-MARK] FAILED: No active session ${sessionIdInt}`);
+                    return sendJSON({ success: false, error: 'No active session found' }, 404);
+                }
+
+                const session = sessionRows[0];
+
+                // 2. Validate OTP
+                if (otp && session.otp !== otp) {
+                    console.error(`[ATTENDANCE-MARK] FAILED: Invalid OTP ${otp} for session ${sessionIdInt}`);
+                    return sendJSON({ success: false, error: 'Invalid OTP' }, 400);
+                }
+
+                // 3. Ensure Records Table Exists
+                await pool.query(`CREATE TABLE IF NOT EXISTS attendance_records (
+                    id SERIAL PRIMARY KEY, student_id VARCHAR(50) NOT NULL,
+                    session_id INTEGER NOT NULL, course_id VARCHAR(50),
+                    status VARCHAR(20) DEFAULT 'present', marked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(student_id, session_id)
+                )`);
+
+                // 4. Record Attendance
+                try {
+                    await pool.query(
+                        "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1::TEXT, $2::INTEGER, $3::TEXT, 'present') ON CONFLICT (student_id, session_id) DO NOTHING",
+                        [studentIdStr, sessionIdInt, session.course_id]
+                    );
+
+                    // 5. Fetch student details for semester calculation
+                    const { rows: stRows } = await pool.query("SELECT year FROM students WHERE student_id = $1::TEXT", [studentIdStr]);
+                    let semesterNum = 1;
+                    if (stRows.length > 0) {
+                        const y = stRows[0].year.toString().toUpperCase();
+                        semesterNum = y.includes('IV') ? 7 : y.includes('III') ? 5 : y.includes('II') ? 3 : 1;
+                    }
+
+                    // 6. Update Enrollment Stats
+                    // Ensure enrollment exists - use separate param for WHERE clause to avoid type inference issues
+                    await pool.query(
+                        `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
+                         SELECT $1::TEXT, $2::TEXT, 1, 0, 0, NOW(), $3::INTEGER, '2025-2026'
+                         FROM students WHERE student_id = $4::TEXT
+                         ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
+                        [studentIdStr, session.course_id, semesterNum, studentIdStr]
+                    );
+
+                    // Increment attended sessions and recalculate percentage safely
+                    await pool.query(
+                        `UPDATE student_enrollment 
+                         SET attended_sessions = attended_sessions + 1,
+                             attendance_percentage = (attended_sessions + 1)::numeric / NULLIF(total_sessions, 0) * 100
+                         WHERE student_id = $1::TEXT AND TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))`,
+                        [studentIdStr, session.course_id]
+                    );
+
+                    console.log(`[ATTENDANCE-MARK] SUCCESS: Marked attendance for ${studentIdStr} in session ${sessionIdInt} (Sem ${semesterNum})`);
+                    return sendJSON({ success: true, message: 'Attendance marked successfully' });
+
+                } catch (dbErr) {
+                    console.error('[ATTENDANCE-MARK] DB Execution Error:', dbErr.message);
+                    return sendJSON({ success: false, error: 'Database Error: ' + dbErr.message }, 500);
+                }
+            } catch (err) {
+                console.error('[ATTENDANCE-MARK] System Error:', err.message);
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
+        if (path.startsWith('/faculty/')) {
+            try {
+                const { default: facultyHandler } = await import('../lib_routers/faculty-router.js');
+                return facultyHandler(req, res);
             } catch (e) {
-                console.error('[ATTENDANCE] Router error:', e.message);
-                return sendJSON({ success: false, error: 'Attendance router error: ' + e.message }, 500);
+                console.error('[FACULTY] Router error:', e.message);
+                return sendJSON({ success: false, error: 'Faculty router error: ' + e.message }, 500);
+            }
+        }
+
+        if (path.startsWith('/attendance/')) {
+            // Check for other attendance sub-paths that might still be in the router (like history)
+            try {
+                const attendanceModule = await import('../lib_routers/attendance-router.js');
+                const attendanceHandler = attendanceModule.default || attendanceModule.handler || attendanceModule.attendanceHandler || attendanceModule;
+
+                if (typeof attendanceHandler === 'function') {
+                    // Note: This might still fail if the router uses res.json 
+                    // but most core logic is now inline above.
+                    return attendanceHandler(req, res);
+                }
+                throw new Error('Attendance router invalid');
+            } catch (e) {
+                console.error('[ATTENDANCE-DELEGATE] Router missing:', e.message);
+                return sendJSON({ success: false, error: 'Attendance sub-route not found' }, 404);
             }
         }
 

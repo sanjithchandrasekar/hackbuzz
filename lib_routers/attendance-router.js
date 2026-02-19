@@ -90,8 +90,12 @@ async function handleMark(req, res) {
             const { studentId, sessionId, otp } = req.body;
             if (!studentId || !sessionId) return res.status(400).json({ error: 'studentId and sessionId required' });
 
+            // Normalize types to avoid PostgreSQL type inference issues
+            const sessionIdInt = parseInt(sessionId, 10);
+            const studentIdStr = String(studentId).trim();
+
             const session = await pool.query(
-                "SELECT * FROM sessions WHERE session_id = $1 AND status = 'active' AND expires_at > NOW()", [sessionId]
+                "SELECT * FROM sessions WHERE session_id = $1::INTEGER AND status = 'active' AND expires_at > NOW()", [sessionIdInt]
             );
             if (session.rows.length === 0) return res.status(404).json({ success: false, error: 'No active session found' });
 
@@ -109,8 +113,8 @@ async function handleMark(req, res) {
 
             // 1. Check if attendance already marked for this session
             const existingRecord = await pool.query(
-                "SELECT 1 FROM attendance_records WHERE student_id = $1 AND session_id = $2",
-                [studentId, sessionId]
+                "SELECT 1 FROM attendance_records WHERE student_id = $1::TEXT AND session_id = $2::INTEGER",
+                [studentIdStr, sessionIdInt]
             );
 
             let newAttendanceMarked = false;
@@ -118,8 +122,8 @@ async function handleMark(req, res) {
             if (existingRecord.rows.length === 0) {
                 // Insert new record
                 await pool.query(
-                    "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1, $2, $3, 'present')",
-                    [studentId, sessionId, session.rows[0].course_id]
+                    "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1::TEXT, $2::INTEGER, $3::TEXT, 'present')",
+                    [studentIdStr, sessionIdInt, session.rows[0].course_id]
                 );
                 newAttendanceMarked = true;
             }
@@ -128,14 +132,14 @@ async function handleMark(req, res) {
             if (newAttendanceMarked) {
                 // 2. Ensure enrollment exists (Safety Check)
                 const enrollmentCheck = await pool.query(
-                    "SELECT 1 FROM student_enrollment WHERE student_id = $1 AND course_id = $2",
-                    [studentId, session.rows[0].course_id]
+                    "SELECT 1 FROM student_enrollment WHERE student_id = $1::TEXT AND course_id = $2::TEXT",
+                    [studentIdStr, session.rows[0].course_id]
                 );
 
                 if (enrollmentCheck.rows.length === 0) {
                     await pool.query(
                         `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                         SELECT $1::text, $2::text, 1, 0, 0, NOW(), 
+                         SELECT $1::TEXT, $2::TEXT, 1, 0, 0, NOW(), 
                             (CASE 
                                 WHEN UPPER(year) LIKE 'I%' THEN 1 
                                 WHEN UPPER(year) LIKE 'II%' THEN 3 
@@ -145,8 +149,8 @@ async function handleMark(req, res) {
                             END),
                             '2025-2026'
                          FROM students
-                         WHERE student_id = $1::text`,
-                        [studentId, session.rows[0].course_id]
+                         WHERE student_id = $3::TEXT`,
+                        [studentIdStr, session.rows[0].course_id, studentIdStr]
                     );
                 }
 
@@ -158,8 +162,8 @@ async function handleMark(req, res) {
                             WHEN total_sessions > 0 THEN ((attended_sessions + 1)::numeric / total_sessions) * 100 
                             ELSE 100 
                          END
-                     WHERE student_id = $1::text AND (course_id = $2::text OR UPPER(course_id) = UPPER($2::text))`,
-                    [studentId, session.rows[0].course_id]
+                     WHERE student_id = $1::TEXT AND (course_id = $2::TEXT OR UPPER(course_id) = UPPER($2::TEXT))`,
+                    [studentIdStr, session.rows[0].course_id]
                 );
             }
 

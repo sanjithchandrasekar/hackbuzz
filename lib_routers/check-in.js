@@ -25,13 +25,14 @@ export default async (req, res) => {
             return res.status(400).json({ error: 'studentId or rollNumber required' });
         }
 
-        const id = studentId || rollNumber;
+        const id = String(studentId || rollNumber).trim();
 
         // Check if session is active
         if (sessionId) {
+            const sessionIdInt = parseInt(sessionId, 10);
             const session = await pool.query(
-                "SELECT * FROM sessions WHERE session_id = $1 AND status = 'active' AND expires_at > NOW()",
-                [sessionId]
+                "SELECT * FROM sessions WHERE session_id = $1::INTEGER AND status = 'active' AND expires_at > NOW()",
+                [sessionIdInt]
             );
 
             if (session.rows.length === 0) {
@@ -58,8 +59,8 @@ export default async (req, res) => {
 
             // Mark attendance
             await pool.query(
-                "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1, $2, $3, 'present') ON CONFLICT (student_id, session_id) DO NOTHING",
-                [id, sessionId, session.rows[0].course_id]
+                "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1::TEXT, $2::INTEGER, $3::TEXT, 'present') ON CONFLICT (student_id, session_id) DO NOTHING",
+                [id, sessionIdInt, session.rows[0].course_id]
             );
 
             return res.json({ success: true, message: 'Checked in successfully' });

@@ -357,6 +357,17 @@ async function handleClassData(req, res) {
             }
         }
 
+        // Ensure active_sessions table exists for online status tracking
+        try {
+            await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
+                student_id VARCHAR(50) PRIMARY KEY,
+                proximity VARCHAR(50) DEFAULT 'Unknown',
+                last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )`);
+        } catch (tableErr) {
+            console.log('[TABLE] active_sessions creation warning:', tableErr.message);
+        }
+
         const query = courseId ? `
             SELECT 
                 s.student_id AS "rollNo",
@@ -369,11 +380,17 @@ async function handleClassData(req, res) {
                     JOIN sessions sess ON AR.session_id = sess.session_id
                     WHERE AR.student_id = s.student_id 
                     AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
-                    AND sess.expires_at > NOW() - INTERVAL '15 minutes'
-                ) as "justCheckedIn"
+                    AND sess.status = 'active'
+                    AND sess.expires_at > NOW()
+                ) as "justCheckedIn",
+                CASE WHEN ash.student_id IS NOT NULL 
+                     AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                     THEN true ELSE false END AS "isOnline",
+                COALESCE(ash.proximity, 'Unknown') AS proximity
             FROM students s
             LEFT JOIN student_enrollment se ON s.student_id = se.student_id
                 AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+            LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
             WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($2))
               AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
               AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
@@ -384,8 +401,14 @@ async function handleClassData(req, res) {
                 CONCAT(s.first_name, ' ', s.last_name) AS name,
                 NULL AS percentage,
                 0 AS total,
-                0 AS attended
+                0 AS attended,
+                false AS "justCheckedIn",
+                CASE WHEN ash.student_id IS NOT NULL 
+                     AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                     THEN true ELSE false END AS "isOnline",
+                COALESCE(ash.proximity, 'Unknown') AS proximity
             FROM students s
+            LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
             WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
               AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
               AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
@@ -404,6 +427,35 @@ async function handleClassData(req, res) {
     }
 }
 
+async function handleStopSession(req, res) {
+    try {
+        const { courseId, year, department, section } = req.body;
+
+        if (!courseId || !year || !section) {
+            return res.status(400).json({ success: false, error: 'courseId, year, and section are required' });
+        }
+
+        const className = `${year} ${department}`.trim();
+
+        // Mark all active sessions for this course/class as expired
+        await pool.query(
+            `UPDATE sessions SET status = 'expired', expires_at = NOW() 
+             WHERE UPPER(course_id) = UPPER($1) 
+             AND UPPER(class_name) = UPPER($2)
+             AND UPPER(section) = UPPER($3)
+             AND status = 'active'`,
+            [courseId, className, section]
+        );
+
+        console.log(`[STOP] Session stopped for ${courseId} - ${className} - Section ${section}`);
+
+        res.json({ success: true, message: 'Session stopped successfully' });
+    } catch (error) {
+        console.error('Stop session error:', error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+}
+
 export default async (req, res) => {
     setCors(res);
     if (req.method === 'OPTIONS') return res.status(200).end();
@@ -413,6 +465,7 @@ export default async (req, res) => {
     if (segments.length === 1) {
         if (segments[0] === 'subjects') return handleSubjects(req, res);
         if (segments[0] === 'generate-otp' && req.method === 'POST') return handleGenerateOtp(req, res);
+        if (segments[0] === 'stop-session' && req.method === 'POST') return handleStopSession(req, res);
         if (segments[0] === 'class-data') return handleClassData(req, res);
     }
 

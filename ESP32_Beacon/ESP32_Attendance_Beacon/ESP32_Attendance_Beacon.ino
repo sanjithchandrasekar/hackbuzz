@@ -22,6 +22,7 @@
 #include <BLEDevice.h>
 #include <BLEUtils.h>
 #include <BLEBeacon.h>
+#include <esp_bt.h>        // For TX power control
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
@@ -296,6 +297,10 @@ void initializeBLE() {
     try {
         BLEDevice::init(beaconName);
         
+        // Set TX power to maximum for better phone detection
+        esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P9);
+        esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P9);
+        
         // Create BLE Server
         BLEServer *pServer = BLEDevice::createServer();
         
@@ -315,7 +320,8 @@ void initializeBLE() {
         beacon.setSignalPower(-59); // Calibrated RSSI at 1m
         
         BLEAdvertisementData advertisementData = BLEAdvertisementData();
-        advertisementData.setFlags(0x06); // BR_EDR_NOT_SUPPORTED | General Discoverable Mode
+        // Use flags compatible with both iOS and Android
+        advertisementData.setFlags(0x1A); // LE General Discoverable + BR/EDR Not Supported
         
         String beaconData = "";
         beaconData += (char)26; // Length
@@ -324,10 +330,15 @@ void initializeBLE() {
         advertisementData.addData(beaconData);
         
         pAdvertising->setAdvertisementData(advertisementData);
+        
+        // Set faster advertising interval for better phone detection (100ms)
+        pAdvertising->setMinInterval(0x20); // 20ms minimum
+        pAdvertising->setMaxInterval(0xA0); // 100ms maximum
+        
         pAdvertising->start();
         
         bleInitialized = true;
-        Serial.println("[BLE] Beacon started successfully");
+        Serial.println("[BLE] Beacon started with HIGH POWER mode");
         Serial.print("[BLE] UUID: ");
         Serial.println(BEACON_UUID);
         Serial.print("[BLE] Major: ");
@@ -335,7 +346,7 @@ void initializeBLE() {
         Serial.print(", Minor: ");
         Serial.println(BEACON_MINOR);
         
-        displayMessage("BLE STARTED", "Broadcasting...");
+        displayMessage("BLE STARTED", "HIGH POWER MODE");
         delay(2000);
         
     } catch (std::exception &e) {

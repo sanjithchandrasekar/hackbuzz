@@ -71,124 +71,61 @@ async function handleDashboard(req, res, studentId) {
         const student = studentResult.rows[0];
 
         let courses = [];
-        let _dbg = { v: 6 };
+        let _dbg = { v: 8 };
 
-        // PRIMARY: Compute attendance directly from attendance_records + sessions tables
-        // This is the source of truth - not the cached counters in student_enrollment
+        // PRIMARY: Get data directly from student_enrollment (same source as faculty page)
+        // This ensures consistency between student and faculty dashboards
+        // Group by UPPER(course_id) to handle case variations
         try {
             const coursesResult = await pool.query(`
                 SELECT 
-                    se.course_id,
-                    COALESCE(c.course_name, se.course_id) as course_name,
-                    COALESCE(se.total_sessions, 0) as enrollment_total,
-                    COALESCE(se.attended_sessions, 0) as enrollment_attended,
-                    COALESCE(
-                        (SELECT COUNT(DISTINCT sess.session_id)
-                         FROM sessions sess
-                         JOIN students s2 ON (
-                             UPPER(CONCAT(s2.year, ' ', s2.department)) = UPPER(sess.class_name) 
-                             OR UPPER(sess.class_name) LIKE '%' || UPPER(s2.year) || '%'
-                         )
-                         WHERE UPPER(sess.course_id) = UPPER(se.course_id)
-                           AND s2.student_id = $1
-                           AND (UPPER(sess.section) = UPPER(s2.section) OR sess.section IS NULL)
-                        ), 0
-                    ) as session_total,
-                    COALESCE(
-                        (SELECT COUNT(DISTINCT ar.session_id)
-                         FROM attendance_records ar
-                         WHERE ar.student_id = $1 
-                           AND UPPER(ar.course_id) = UPPER(se.course_id) 
-                           AND ar.status = 'present'
-                        ), 0
-                    ) as records_attended
+                    MAX(se.course_id) as course_id,
+                    COALESCE(MAX(c.course_name), MAX(se.course_id)) as course_name,
+                    MAX(COALESCE(se.total_sessions, 0)) as total_sessions,
+                    MAX(COALESCE(se.attended_sessions, 0)) as attended_sessions,
+                    MAX(COALESCE(se.attendance_percentage, 0)) as attendance_percentage
                 FROM student_enrollment se
-                LEFT JOIN courses c ON se.course_id = c.course_id
+                LEFT JOIN courses c ON UPPER(se.course_id) = UPPER(c.course_id)
                 WHERE se.student_id = $1
+                GROUP BY UPPER(se.course_id)
+                ORDER BY MAX(se.course_id)
             `, [studentId]);
 
-            // Use whichever source has higher values (most accurate)
-            courses = coursesResult.rows.map(row => {
-                const totalFromEnrollment = Number(row.enrollment_total) || 0;
-                const totalFromSessions = Number(row.session_total) || 0;
-                const attendedFromEnrollment = Number(row.enrollment_attended) || 0;
-                const attendedFromRecords = Number(row.records_attended) || 0;
-
-                const total_sessions = Math.max(totalFromEnrollment, totalFromSessions);
-                const attended_sessions = Math.max(attendedFromEnrollment, attendedFromRecords);
-                const attendance_percentage = total_sessions > 0 
-                    ? ((attended_sessions / total_sessions) * 100).toFixed(2) 
-                    : (attended_sessions > 0 ? 100 : 0);
-
-                return {
-                    course_id: row.course_id,
-                    course_name: row.course_name,
-                    total_sessions,
-                    attended_sessions,
-                    attendance_percentage: Number(attendance_percentage)
-                };
-            });
+            courses = coursesResult.rows.map(row => ({
+                course_id: row.course_id,
+                course_name: row.course_name,
+                total_sessions: Number(row.total_sessions) || 0,
+                attended_sessions: Number(row.attended_sessions) || 0,
+                attendance_percentage: Number(row.attendance_percentage) || 0
+            }));
             _dbg.s1 = courses.length;
-            _dbg.method = 'computed_from_records';
+            _dbg.method = 'enrollment_direct';
         } catch (e1) { 
             _dbg.e1 = e1.message;
-            // Fallback to simple enrollment query
-            try {
-                const fallback = await pool.query(`
-                    SELECT 
-                        se.course_id,
-                        COALESCE(c.course_name, se.course_id) as course_name,
-                        COALESCE(se.total_sessions, 0) as total_sessions,
-                        COALESCE(se.attended_sessions, 0) as attended_sessions,
-                        COALESCE(se.attendance_percentage, 0) as attendance_percentage
-                    FROM student_enrollment se
-                    LEFT JOIN courses c ON se.course_id = c.course_id
-                    WHERE se.student_id = $1
-                `, [studentId]);
-                courses = fallback.rows;
-                _dbg.s1_fallback = courses.length;
-            } catch (e1b) { _dbg.e1b = e1b.message; }
         }
 
         // FALLBACK: If student has no enrollments, check if classmates do
         if (courses.length === 0 && student.year && student.department && student.section) {
             try {
                 const r3 = await pool.query(`
-                    SELECT DISTINCT
-                        se.course_id,
-                        COALESCE(c.course_name, se.course_id) as course_name,
+                    SELECT 
+                        MAX(se.course_id) as course_id,
+                        COALESCE(MAX(c.course_name), MAX(se.course_id)) as course_name,
                         MAX(COALESCE(se.total_sessions, 0)) as total_sessions,
                         0 as attended_sessions,
                         0 as attendance_percentage
                     FROM student_enrollment se
                     JOIN students s2 ON se.student_id = s2.student_id
-                    LEFT JOIN courses c ON se.course_id = c.course_id
+                    LEFT JOIN courses c ON UPPER(se.course_id) = UPPER(c.course_id)
                     WHERE TRIM(UPPER(s2.year)) = TRIM(UPPER($1))
                       AND TRIM(UPPER(s2.department)) = TRIM(UPPER($2))
                       AND TRIM(UPPER(s2.section)) = TRIM(UPPER($3))
-                    GROUP BY se.course_id, c.course_name
+                    GROUP BY UPPER(se.course_id)
                 `, [student.year, student.department, student.section]);
                 courses = r3.rows;
                 _dbg.s3 = courses.length;
                 _dbg.method = 'classmate_fallback';
             } catch (e3) { _dbg.e3 = e3.message; }
-        }
-
-        // REPAIR: Sync student_enrollment counters with actual attendance_records
-        if (courses.length > 0) {
-            try {
-                for (const course of courses) {
-                    if (Number(course.attended_sessions) > 0 || Number(course.total_sessions) > 0) {
-                        await pool.query(`
-                            UPDATE student_enrollment 
-                            SET total_sessions = $1,
-                                attended_sessions = $2,
-                                attendance_percentage = $3
-                            WHERE student_id = $4 AND course_id = $5
-                        `, [course.total_sessions, course.attended_sessions, course.attendance_percentage, studentId, course.course_id]);
-                    }
-                }
-            } catch (repairErr) { _dbg.repair_err = repairErr.message; }
         }
 
         let timetable = {};

@@ -182,16 +182,17 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         }
     }, [otp, otpExpiry, otpTimer, serverOffset]);
 
-    // Live Polling while OTP is active
+    // Live Polling - Fast refresh for real-time online status
     useEffect(() => {
-        if (!otp) return;
-
+        // Poll every 2 seconds for real-time online/offline updates
         const pollInterval = setInterval(() => {
-            handleFetch(true); // Silent update
-        }, 3000);
+            if (fetched) {
+                handleFetch(true); // Silent update
+            }
+        }, 2000);
 
         return () => clearInterval(pollInterval);
-    }, [otp, subject, year, dept, section]);
+    }, [fetched, subject, year, dept, section]);
 
     // Fetch subjects dynamically based on Year/Dept/Section
     useEffect(() => {
@@ -299,6 +300,32 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 alert(data.error);
             }
         } catch (e) { alert('Connection Error to Generate OTP'); }
+    };
+
+    const handleStopSession = async () => {
+        if (!window.confirm('Stop the current session? Students will no longer be able to mark attendance.')) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/faculty/stop-session`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    courseId: subject,
+                    year: year,
+                    department: dept,
+                    section: section
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                setOtp(null);
+                setOtpExpiry(null);
+                setOtpTimer(0);
+                handleFetch(true); // Refresh student list
+            } else {
+                alert(data.error);
+            }
+        } catch (e) { alert('Connection Error to Stop Session'); }
     };
 
     const handleManualAttendance = async (rollNo, isChecked) => {
@@ -477,6 +504,22 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                                 transition: 'width 1s linear'
                             }} />
                         </div>
+                        <button
+                            onClick={handleStopSession}
+                            style={{
+                                marginTop: 15,
+                                padding: '10px 25px',
+                                background: '#ef4444',
+                                color: '#fff',
+                                border: 'none',
+                                borderRadius: 8,
+                                cursor: 'pointer',
+                                fontWeight: 600,
+                                fontSize: 14
+                            }}
+                        >
+                            STOP SESSION
+                        </button>
                     </div>
                 )}
             </div>
@@ -535,7 +578,8 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                                     <th>Name</th>
                                     <th>Attendance %</th>
                                     <th>Sessions (Att/Tot)</th>
-                                    <th>Attendance</th>
+                                    <th>Status</th>
+                                    <th>Availability</th>
                                     <th>Proximity</th>
                                 </tr>
                             </thead>
@@ -552,8 +596,24 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                                             <td style={{ color: '#94a3b8' }}>
                                                 {s.attended} / {s.total}
                                             </td>
-                                            <td>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            <td style={{ textAlign: 'center' }}>
+                                                {s.justCheckedIn ? (
+                                                    <span style={{ 
+                                                        color: '#22c55e', 
+                                                        fontWeight: 700, 
+                                                        fontSize: '16px',
+                                                        textShadow: '0 0 8px rgba(34, 197, 94, 0.5)'
+                                                    }}>P</span>
+                                                ) : (
+                                                    <span style={{ 
+                                                        color: '#ef4444', 
+                                                        fontWeight: 700, 
+                                                        fontSize: '14px'
+                                                    }}>AB</span>
+                                                )}
+                                            </td>
+                                            <td style={{ textAlign: 'center' }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                                                     {otp && (
                                                         <input
                                                             type="checkbox"
@@ -563,12 +623,34 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                                                             title="Manually mark present"
                                                         />
                                                     )}
-                                                    {s.justCheckedIn ? (
-                                                        <span className="badge badge-present">PRESENT</span>
-                                                    ) : s.isOnline ? (
-                                                        <span className="badge badge-active">Active</span>
+                                                    {s.isOnline ? (
+                                                        <span style={{
+                                                            color: '#22c55e',
+                                                            fontWeight: 700,
+                                                            fontSize: '14px',
+                                                            textShadow: '0 0 8px rgba(34, 197, 94, 0.6)',
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: '4px'
+                                                        }}>
+                                                            <span style={{
+                                                                width: '8px',
+                                                                height: '8px',
+                                                                borderRadius: '50%',
+                                                                backgroundColor: '#22c55e',
+                                                                boxShadow: '0 0 8px #22c55e',
+                                                                animation: 'pulse 1s infinite'
+                                                            }}></span>
+                                                            ONLINE
+                                                        </span>
                                                     ) : (
-                                                        <span className="badge">Inactive</span>
+                                                        <span style={{
+                                                            color: '#ef4444',
+                                                            fontWeight: 600,
+                                                            fontSize: '13px'
+                                                        }}>
+                                                            OFFLINE
+                                                        </span>
                                                     )}
                                                 </div>
                                             </td>

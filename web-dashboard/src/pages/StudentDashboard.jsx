@@ -7,6 +7,7 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [schedule, setSchedule] = useState({});
+    const [activeSession, setActiveSession] = useState(null); // Track active session for notification
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const periods = [1, 2, 3, 4, 5, 6, 7];
 
@@ -77,20 +78,16 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         course_name: getShortName(c.course_name)
                     }));
 
-                    // Merge duplicates (Group by course_name)
-                    const mergedMap = {};
+                    // DO NOT merge duplicates - use data as-is from backend
+                    // Each enrollment record is for a unique course_id
+                    // Merging by name was incorrectly adding up sessions from different course IDs
+                    const courseMap = {};
                     mappedCourses.forEach(c => {
-                        const name = c.course_name;
-                        if (!mergedMap[name]) {
-                            mergedMap[name] = { ...c };
-                        } else {
-                            mergedMap[name].total_sessions += c.total_sessions;
-                            mergedMap[name].attended_sessions += c.attended_sessions;
-                            // Append ID if different to show it's merged
-                            if (!mergedMap[name].course_id.includes(c.course_id)) {
-                                mergedMap[name].course_id += ` / ${c.course_id}`;
-                            }
+                        const key = c.course_id; // Use course_id as key, not name
+                        if (!courseMap[key]) {
+                            courseMap[key] = { ...c };
                         }
+                        // Don't add up sessions - just take the first/latest entry
                     });
 
                     // Extract unique courses from student's timetable (class-specific)
@@ -98,11 +95,15 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         ? [...new Set(Object.values(result.timetable))]
                         : [];
 
-                    // Ensure all timetable subjects are present in the merged map
+                    // Ensure all timetable subjects are present
                     timetableSubjects.forEach(subj => {
-                        if (subj && !mergedMap[subj]) {
-                            mergedMap[subj] = {
-                                course_id: '-', // Placeholder
+                        // Find if any existing course matches this subject name
+                        const existingKey = Object.keys(courseMap).find(
+                            k => courseMap[k].course_name.toUpperCase() === subj.toUpperCase()
+                        );
+                        if (!existingKey && subj) {
+                            courseMap[subj] = {
+                                course_id: subj,
                                 course_name: subj,
                                 total_sessions: 0,
                                 attended_sessions: 0
@@ -110,10 +111,16 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         }
                     });
 
-                    // Only include subjects that are in the student's timetable
+                    // Only include subjects that are in the student's timetable (if timetable exists)
+                    const allCourses = Object.values(courseMap);
                     const filteredSubjects = timetableSubjects.length > 0 
-                        ? Object.values(mergedMap).filter(c => timetableSubjects.includes(c.course_name))
-                        : Object.values(mergedMap);
+                        ? allCourses.filter(c => 
+                            timetableSubjects.some(subj => 
+                                c.course_name.toUpperCase() === subj.toUpperCase() ||
+                                c.course_id.toUpperCase() === subj.toUpperCase()
+                            )
+                          )
+                        : allCourses;
 
                     // Recalculate percentages
                     const finalCourses = filteredSubjects.map(c => {
@@ -154,7 +161,69 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
         return () => clearInterval(refreshInterval);
     }, [student.studentId]);
 
-    // ACTIVE SESSION DETECTION: Poll for faculty-started sessions
+    // HEARTBEAT SYSTEM: Track online/offline status for faculty dashboard
+    useEffect(() => {
+        let heartbeatInterval;
+        let isPageVisible = true;
+
+        const sendHeartbeat = async (isOnline) => {
+            try {
+                await fetch(
+                    `${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=Dashboard&isOnline=${isOnline}`,
+                    { method: 'GET', cache: 'no-store' }
+                );
+                console.log(`[HEARTBEAT] Status: ${isOnline ? 'ONLINE' : 'OFFLINE'}`);
+            } catch (err) {
+                console.error('[HEARTBEAT] Error:', err);
+            }
+        };
+
+        // Send online immediately on login
+        sendHeartbeat(true);
+
+        // Send heartbeat every 1 second for real-time updates
+        heartbeatInterval = setInterval(() => {
+            if (isPageVisible) {
+                sendHeartbeat(true);
+            }
+        }, 1000);
+
+        // Handle visibility change (tab switch, minimize)
+        const handleVisibilityChange = () => {
+            isPageVisible = !document.hidden;
+            if (document.hidden) {
+                // Send offline immediately when tab becomes hidden
+                sendHeartbeat(false);
+            } else {
+                // Send online when tab becomes visible again
+                sendHeartbeat(true);
+            }
+        };
+
+        // Handle page close/refresh - use fetch with keepalive for reliability
+        const handleBeforeUnload = () => {
+            // Synchronous fetch with keepalive ensures request completes even if page closes
+            fetch(
+                `${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=Dashboard&isOnline=false`,
+                { method: 'GET', keepalive: true }
+            ).catch(() => {});
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        window.addEventListener('pagehide', handleBeforeUnload);
+
+        return () => {
+            clearInterval(heartbeatInterval);
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
+            window.removeEventListener('beforeunload', handleBeforeUnload);
+            window.removeEventListener('pagehide', handleBeforeUnload);
+            // Send offline when component unmounts (logout)
+            sendHeartbeat(false);
+        };
+    }, [student.studentId]);
+
+    // ACTIVE SESSION DETECTION: Poll for faculty-started sessions (notification only, no auto-redirect)
     useEffect(() => {
         let pollInterval;
 
@@ -164,20 +233,25 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                 const result = await res.json();
 
                 if (result.success && result.session) {
-                    // Active session found - auto-redirect student to attendance marking
+                    // Active session found - show notification instead of auto-redirect
                     console.log('[SESSION] Active session detected:', result.session.courseName);
-                    onMarkAttendance(); // Auto-switch to MarkAttendance page
+                    setActiveSession(result.session);
+                } else {
+                    setActiveSession(null);
                 }
             } catch (err) {
                 console.error('[SESSION] Error checking active session:', err);
             }
         };
 
-        // Check every 2 seconds for active sessions (fast detection)
-        pollInterval = setInterval(checkActiveSession, 2000);
+        // Check immediately on mount
+        checkActiveSession();
+
+        // Check every 5 seconds for active sessions
+        pollInterval = setInterval(checkActiveSession, 5000);
 
         return () => clearInterval(pollInterval);
-    }, [student.studentId, onMarkAttendance]);
+    }, [student.studentId]);
 
     // 2. PREMIUM SKELETON LOADER UI
     if (loading && !data) {
