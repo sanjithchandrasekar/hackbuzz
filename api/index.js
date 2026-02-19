@@ -1127,6 +1127,108 @@ export default async (req, res) => {
             }
         }
 
+        // ============================================================================
+        // ATTENDANCE: MANUAL MARK (Faculty Override - Inline for reliability)
+        // ============================================================================
+        if (path === '/attendance/manual-mark' && req.method === 'POST') {
+            try {
+                const { studentId, otp, courseId, year, department, section } = req.body;
+                if (!studentId) {
+                    return sendJSON({ success: false, error: 'studentId required' }, 400);
+                }
+
+                let sessionId = null;
+
+                // First try to find session by OTP
+                if (otp) {
+                    const sessionRes = await pool.query(
+                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'", 
+                        [otp]
+                    );
+                    if (sessionRes.rows.length > 0) {
+                        sessionId = sessionRes.rows[0].session_id;
+                    }
+                }
+
+                // If no session found by OTP, find most recent active session for this course
+                if (!sessionId && courseId) {
+                    const recentSession = await pool.query(
+                        `SELECT session_id FROM sessions 
+                         WHERE UPPER(course_id) = UPPER($1) 
+                         AND status = 'active'
+                         ORDER BY created_at DESC LIMIT 1`,
+                        [courseId]
+                    );
+                    if (recentSession.rows.length > 0) {
+                        sessionId = recentSession.rows[0].session_id;
+                    }
+                }
+
+                if (!sessionId) {
+                    return sendJSON({ success: false, error: 'No active session found. Please start a session first.' }, 404);
+                }
+
+                console.log(`[MANUAL-MARK] Faculty marking ${studentId} in session ${sessionId}`);
+
+                // Get session details
+                const sessionResult = await pool.query(
+                    'SELECT session_id, course_id, class_name, section FROM sessions WHERE session_id = $1',
+                    [sessionId]
+                );
+
+                if (sessionResult.rows.length === 0) {
+                    return sendJSON({ success: false, error: 'Session not found' }, 404);
+                }
+
+                const session = sessionResult.rows[0];
+                const studentIdStr = String(studentId);
+                const sessionIdInt = parseInt(sessionId, 10);
+
+                // Check if already marked
+                const existingRecord = await pool.query(
+                    'SELECT id FROM attendance_records WHERE student_id = $1::TEXT AND session_id = $2::INTEGER',
+                    [studentIdStr, sessionIdInt]
+                );
+
+                if (existingRecord.rows.length > 0) {
+                    return sendJSON({ success: true, message: 'Already marked present' });
+                }
+
+                // Insert attendance record
+                await pool.query(
+                    `INSERT INTO attendance_records (student_id, session_id, course_id, status, marked_at, verification_method)
+                     VALUES ($1::TEXT, $2::INTEGER, $3, 'present', NOW(), 'manual')`,
+                    [studentIdStr, sessionIdInt, session.course_id]
+                );
+
+                // Auto-enroll if needed and update counters
+                const semesterNum = 1;
+                await pool.query(
+                    `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
+                     SELECT $1::TEXT, $2::TEXT, 1, 0, 0, NOW(), $3::INTEGER, '2025-2026'
+                     FROM students WHERE student_id = $4::TEXT
+                     ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
+                    [studentIdStr, session.course_id, semesterNum, studentIdStr]
+                );
+
+                // Increment attended sessions
+                await pool.query(
+                    `UPDATE student_enrollment 
+                     SET attended_sessions = attended_sessions + 1,
+                         attendance_percentage = (attended_sessions + 1)::numeric / NULLIF(total_sessions, 0) * 100
+                     WHERE student_id = $1::TEXT AND TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))`,
+                    [studentIdStr, session.course_id]
+                );
+
+                console.log(`[MANUAL-MARK] SUCCESS: Marked ${studentIdStr} in session ${sessionIdInt}`);
+                return sendJSON({ success: true, message: 'Attendance marked manually' });
+
+            } catch (err) {
+                console.error('[MANUAL-MARK] Error:', err.message);
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
         if (path.startsWith('/faculty/')) {
             try {
                 const { default: facultyHandler } = await import('../lib_routers/faculty-router.js');
