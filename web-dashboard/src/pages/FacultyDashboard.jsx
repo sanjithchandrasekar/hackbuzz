@@ -334,8 +334,8 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
             const res = await fetch(`${API_BASE}/attendance/manual-mark`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    studentId: rollNo, 
+                body: JSON.stringify({
+                    studentId: rollNo,
                     otp: otp,
                     courseId: subject,
                     year: year,
@@ -474,8 +474,8 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                     <p style={{ color: '#94a3b8', margin: 0 }}>Welcome, {faculty.name}</p>
                 </div>
                 <div style={{ display: 'flex', gap: 10 }}>
-                    <button 
-                        onClick={handleStopSession} 
+                    <button
+                        onClick={handleStopSession}
                         style={{
                             padding: '10px 20px',
                             background: '#ef4444',
@@ -493,97 +493,104 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 </div>
             </header>
 
-            {/* OTP Section */}
-            <div className="otp-section-container" style={{ textAlign: 'center', marginBottom: 30, padding: '0 10px' }}>
-                {!sessionActive ? (
-                    <button
-                        onClick={handleGenerateOtp}
-                        className="fetch-btn"
-                        style={{
-                            background: subject ? 'linear-gradient(135deg, #ec4899, #8b5cf6)' : '#334155',
-                            padding: '16px 32px',
-                            borderRadius: '50px',
-                            fontSize: '16px',
-                            boxShadow: subject ? '0 10px 25px -5px rgba(236, 72, 153, 0.4)' : 'none',
-                        }}
-                        disabled={!subject}
-                    >
-                        {subject ? 'GENERATE ATTENDANCE OTP' : 'Select Subject to Start Session'}
-                    </button>
-                ) : (
-                    <div className="otp-card">
-                        {otpTimer > 0 ? (
-                            <>
-                                <div style={{ color: '#94a3b8', fontSize: 11, letterSpacing: 2, marginBottom: 10, textTransform: 'uppercase', fontWeight: 700 }}>
-                                    Session Code ({otpTimer}s)
+            {/* OTP Display (Luxury Card) */}
+            {sessionActive && (
+                <div className="otp-container-outer">
+                    <div className="otp-luxury-card">
+                        <div className="otp-card-inner">
+                            {otpTimer > 0 ? (
+                                <>
+                                    <div className="otp-status-badge">
+                                        <span className="pulse-dot"></span>
+                                        LIVE SESSION ACTIVE
+                                    </div>
+                                    <div className="otp-code-display">
+                                        {otp.split('').map((char, i) => (
+                                            <span key={i} className="otp-digit">{char}</span>
+                                        ))}
+                                    </div>
+                                    <div className="otp-timer-section">
+                                        <div className="timer-info">
+                                            <span>EXPIRES IN</span>
+                                            <span className="timer-seconds">{otpTimer}s</span>
+                                        </div>
+                                        <div className="progress-track">
+                                            <div
+                                                className="progress-fill"
+                                                style={{ width: `${(otpTimer / 120) * 100}%` }}
+                                            />
+                                        </div>
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="otp-expired-state">
+                                    <div className="expired-icon">⚠️</div>
+                                    <h3>SESSION CONTINUING</h3>
+                                    <p>OTP has expired, but the session remains active for manual attendance marking.</p>
+                                    <div className="manual-mode-badge">MANUAL MODE ENABLED</div>
                                 </div>
-                                <div className="otp-card-code" style={{ fontSize: 64, fontWeight: '800', color: '#fff', letterSpacing: 8, fontFamily: 'monospace' }}>
-                                    {otp}
-                                </div>
-                                <div style={{ height: 6, background: '#1e293b', borderRadius: 10, marginTop: 20, overflow: 'hidden' }}>
-                                    <div style={{
-                                        height: '100%',
-                                        background: 'linear-gradient(to right, #ec4899, #8b5cf6)',
-                                        width: `${(otpTimer / 10) * 100}%`,
-                                        transition: 'width 1s linear'
-                                    }} />
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                <div style={{ color: '#f59e0b', fontSize: 13, letterSpacing: 2, marginBottom: 10, textTransform: 'uppercase', fontWeight: 700 }}>
-                                    ⚠️ OTP EXPIRED - MANUAL MODE
-                                </div>
-                                <div style={{ color: '#94a3b8', fontSize: 14, marginBottom: 15 }}>
-                                    You can still mark attendance manually using checkboxes below.
-                                </div>
-                                <div style={{ color: '#22c55e', fontSize: 16, fontWeight: 600 }}>
-                                    Session Active - Click "Stop Session" to end
-                                </div>
-                            </>
-                        )}
+                            )}
+                        </div>
                     </div>
-                )}
-            </div>
+                </div>
+            )}
 
             <div className="fd-controls">
-                <div className="control-group">
-                    <label>Period</label>
-                    <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} />
-                </div>
-                <div className="control-group">
-                    <label>Year</label>
-                    <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. II" />
-                </div>
-                <div className="control-group">
-                    <label>Dept</label>
-                    <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. CSE" />
-                </div>
-                <div className="control-group">
-                    <label>Section</label>
-                    <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. E" />
-                </div>
-                <div className="control-group wide">
-                    <label>Subject (Required for OTP)</label>
-                    <select value={subject} onChange={e => setSubject(e.target.value)}>
-                        <option value="">-- Select Subject --</option>
-                        {courses.map(c => (
-                            <option key={c.course_id} value={c.course_id}>{c.course_name} ({c.course_id})</option>
-                        ))}
-                    </select>
-                </div>
-                <button onClick={handleFetch} className="fetch-btn" disabled={loading}>
-                    {loading ? 'Fetching...' : 'Get Class List'}
-                </button>
-            </div>
+                <div className="controls-upper">
+                    <div className="filters-grid">
+                        <div className="control-group">
+                            <label>PERIOD</label>
+                            <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} placeholder="1" />
+                        </div>
+                        <div className="control-group">
+                            <label>YEAR</label>
+                            <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="II" />
+                        </div>
+                        <div className="control-group">
+                            <label>DEPT</label>
+                            <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="CSE" />
+                        </div>
+                        <div className="control-group">
+                            <label>SECTION</label>
+                            <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="E" />
+                        </div>
+                    </div>
 
-            <div className="report-actions" style={{ marginBottom: 30 }}>
-                <button onClick={() => handleDownload('overall')} className="report-btn btn-overall">
-                    Download Overall Report
-                </button>
-                <button onClick={() => handleDownload('hourly')} className="report-btn btn-hourly" disabled={!subject} title={!subject ? "Select a Subject first" : ""}>
-                    Download Hourly Report
-                </button>
+                    <div className="control-group subject-group">
+                        <label>SUBJECT (REQUIRED FOR OTP)</label>
+                        <select value={subject} onChange={e => setSubject(e.target.value)}>
+                            <option value="">-- Select Subject --</option>
+                            {courses.map(c => (
+                                <option key={c.course_id} value={c.course_id}>{c.course_name} ({c.course_id})</option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
+
+                <div className="actions-toolbar">
+                    <button onClick={handleFetch} className="fetch-btn action-item" disabled={loading}>
+                        {loading ? 'Fetching...' : 'Get Class List'}
+                    </button>
+                    {!sessionActive && (
+                        <button
+                            onClick={handleGenerateOtp}
+                            className="otp-gen-btn action-item"
+                            disabled={!subject}
+                        >
+                            {subject ? 'Generate Attendance' : 'Start Session'}
+                        </button>
+                    )}
+                    <button onClick={() => handleDownload('overall')} className="report-mini-btn btn-overall action-item">
+                        Overall Report
+                    </button>
+                    <button
+                        onClick={() => handleDownload('hourly')}
+                        className="report-mini-btn btn-hourly action-item"
+                        disabled={!subject}
+                    >
+                        Hourly Report
+                    </button>
+                </div>
             </div>
 
             <div className="fd-content">
@@ -620,16 +627,16 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                                             </td>
                                             <td style={{ textAlign: 'center' }}>
                                                 {s.justCheckedIn ? (
-                                                    <span style={{ 
-                                                        color: '#22c55e', 
-                                                        fontWeight: 700, 
+                                                    <span style={{
+                                                        color: '#22c55e',
+                                                        fontWeight: 700,
                                                         fontSize: '16px',
                                                         textShadow: '0 0 8px rgba(34, 197, 94, 0.5)'
                                                     }}>P</span>
                                                 ) : (
-                                                    <span style={{ 
-                                                        color: '#ef4444', 
-                                                        fontWeight: 700, 
+                                                    <span style={{
+                                                        color: '#ef4444',
+                                                        fontWeight: 700,
                                                         fontSize: '14px'
                                                     }}>AB</span>
                                                 )}
