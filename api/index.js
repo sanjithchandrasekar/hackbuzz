@@ -723,30 +723,30 @@ export default async (req, res) => {
                     console.error('[OTP] Enrollment failed:', enrollErr.message);
                 }
 
-                // Add tracking column if it doesn't exist (idempotency)
+                // COUNT actual sessions from sessions table (source of truth - no increment needed)
                 try {
-                    await pool.query(`ALTER TABLE student_enrollment ADD COLUMN IF NOT EXISTS last_session_incremented INTEGER DEFAULT NULL`);
-                } catch (alterErr) { /* column may already exist */ }
+                    const { rows: countRows } = await pool.query(
+                        `SELECT COUNT(*) as cnt FROM sessions
+                         WHERE TRIM(UPPER(course_id)) = TRIM(UPPER($1))
+                           AND TRIM(UPPER(section)) = TRIM(UPPER($2))`,
+                        [courseId, section]
+                    );
+                    const sessionCount = parseInt(countRows[0]?.cnt || 0, 10);
+                    console.log(`[OTP] Session COUNT for ${courseId} section ${section} = ${sessionCount}`);
 
-                const newSessionId = insertRes.rows[0]?.session_id;
-
-                // Increment total_sessions ONLY if this session_id is new (not already counted)
-                try {
-                    const { rowCount } = await pool.query(
+                    await pool.query(
                         `UPDATE student_enrollment se
-                         SET total_sessions = total_sessions + 1,
-                             attendance_percentage = (attended_sessions::numeric / NULLIF(total_sessions + 1, 0)) * 100,
-                             last_session_incremented = $6
+                         SET total_sessions = $1,
+                             attendance_percentage = CASE WHEN $1 > 0 THEN (attended_sessions::numeric / $1::numeric) * 100 ELSE 0 END
                          FROM students s
                          WHERE se.student_id = s.student_id
-                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($2)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($5)))
-                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
-                           AND (se.last_session_incremented IS NULL OR se.last_session_incremented != $6)`,
-                        [courseId, normalizedYear, department, section, yearStr, newSessionId]
+                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($2))
+                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($3)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($4)))
+                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($5))
+                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))`,
+                        [sessionCount, courseId, normalizedYear, yearStr, department, section]
                     );
-                    console.log(`[OTP] Incremented total_sessions by 1 for session ${newSessionId} (${rowCount} rows updated)`);
+                    console.log(`[OTP] SET total_sessions = ${sessionCount} for all students`);
                 } catch (syncErr) {
                     console.error('[OTP] Sync failed:', syncErr.message);
                 }

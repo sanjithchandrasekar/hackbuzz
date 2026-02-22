@@ -1,49 +1,4 @@
-d: \Attendance1 > git commit && git push
-On branch main
-Your branch is up to date with 'origin/main'.
 
-Changes not staged for commit:
-    (use "git add <file>..." to update what will be committed)
-(use "git restore <file>..." to discard changes in working directory)
-modified: api / index.js
-modified: backend / src / server.js
-modified: lib_routers / attendance - router.js
-modified: lib_routers / faculty - router.js
-modified: package.json
-modified: web - dashboard / src / App.css
-modified: web - dashboard / src / App.js
-modified: web - dashboard / src / pages / AdminLogin.css
-modified: web - dashboard / src / pages / AdminLogin.jsx
-modified: web - dashboard / src / pages / CreateFaculty.jsx
-modified: web - dashboard / src / pages / CreateStudent.jsx
-modified: web - dashboard / src / pages / Dashboard.css
-modified: web - dashboard / src / pages / Dashboard.jsx
-modified: web - dashboard / src / pages / FacultyDashboard.css
-modified: web - dashboard / src / pages / FacultyDashboard.jsx
-modified: web - dashboard / src / pages / FacultyLogin.css
-modified: web - dashboard / src / pages / FacultyLogin.jsx
-modified: web - dashboard / src / pages / MarkAttendance.css
-modified: web - dashboard / src / pages / MarkAttendance.jsx
-modified: web - dashboard / src / pages / StudentDashboard.css
-modified: web - dashboard / src / pages / StudentDashboard.jsx
-modified: web - dashboard / src / pages / StudentLogin.css
-modified: web - dashboard / src / pages / StudentLogin.jsx
-
-Untracked files:
-(use "git add <file>..." to include in what will be committed)
-backend / src / check_course_names.js
-backend / src / check_groups.js
-backend / src / cleanup_enrollments.js
-backend / src / end_all_sessions.js
-backend / src / fast_cleanup.js
-backend / src / thorough_cleanup.js
-backend / src / ultra_fast_cleanup.js
-end_all_sessions.bat
-mem0 - mcp /
-    scripts / check_duplicates.js
-scripts / end_all_sessions.js
-
-no changes added to commit(use "git add" and / or "git commit -a")
 import React, { useState, useEffect } from 'react';
 import './FacultyDashboard.css';
 import API_BASE from '../config/api';

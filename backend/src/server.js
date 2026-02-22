@@ -1869,27 +1869,33 @@ app.post('/api/faculty/generate-otp', async (req, res) => {
             [courseId, yearStr, deptStr, secStr]
         );
 
-        // C. Add tracking column if not exists (idempotency guard)
+        // C. COUNT actual sessions from sessions table (source of truth - no increment needed)
         try {
-            await pool.query(`ALTER TABLE student_enrollment ADD COLUMN IF NOT EXISTS last_session_incremented INTEGER DEFAULT NULL`);
-        } catch (_) { /* column may already exist */ }
+            const { rows: countRows } = await pool.query(
+                `SELECT COUNT(*) as cnt FROM sessions
+                 WHERE TRIM(UPPER(course_id)) = TRIM(UPPER($1))
+                   AND TRIM(UPPER(section)) = TRIM(UPPER($2))`,
+                [courseId, secStr]
+            );
+            const sessionCount = parseInt(countRows[0]?.cnt || 0, 10);
+            console.log(`[OTP] Session COUNT for ${courseId} section ${secStr} = ${sessionCount}`);
 
-        // C. INCREMENT total_sessions ONLY if this session_id is new (idempotent)
-        const { rowCount: syncCount } = await pool.query(
-            `UPDATE student_enrollment se
-             SET total_sessions = total_sessions + 1,
-                 attendance_percentage = (attended_sessions::numeric / NULLIF(total_sessions + 1, 0)) * 100,
-                 last_session_incremented = $5
-             FROM students s
-             WHERE se.student_id = s.student_id
-               AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-               AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
-               AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-               AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
-               AND (se.last_session_incremented IS NULL OR se.last_session_incremented != $5)`,
-            [courseId, yearStr, deptStr, secStr, sessionId]
-        );
-        console.log(`[OTP] Incremented total_sessions for session ${sessionId} (${syncCount} rows updated)`);
+            const { rowCount: syncCount } = await pool.query(
+                `UPDATE student_enrollment se
+                 SET total_sessions = $1,
+                     attendance_percentage = CASE WHEN $1 > 0 THEN (attended_sessions::numeric / $1::numeric) * 100 ELSE 0 END
+                 FROM students s
+                 WHERE se.student_id = s.student_id
+                   AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($2))
+                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($3))
+                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($4))
+                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($5))`,
+                [sessionCount, courseId, yearStr, deptStr, secStr]
+            );
+            console.log(`[OTP] SET total_sessions = ${sessionCount} for session ${sessionId} (${syncCount} rows updated)`);
+        } catch (syncErr) {
+            console.error('[OTP] Sync failed:', syncErr.message);
+        }
 
         console.log(`[OTP] Generated ${otp} for ${courseId} (Session: ${sessionId})`);
         return res.json({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
@@ -2450,34 +2456,30 @@ app.get('/api/faculty/class-data', async (req, res) => {
                     [courseId, yearStr, dept, sectionStr]
                 );
 
-                // 2. Identify current MAX sessions for this section
-                const { rows: maxRows } = await pool.query(
-                    `SELECT MAX(se.total_sessions) as maxVal 
-                     FROM student_enrollment se
-                     JOIN students s ON se.student_id = s.student_id
-                     WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1)) 
-                       AND TRIM(UPPER(s.year)) = TRIM(UPPER($2)) 
-                       AND TRIM(UPPER(s.department)) = TRIM(UPPER($3)) 
-                       AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
-                    [courseId, yearStr, dept, sectionStr]
+                // 2. Identify current session count from source of truth
+                const { rows: countRows } = await pool.query(
+                    `SELECT COUNT(*) as cnt 
+                     FROM sessions
+                     WHERE TRIM(UPPER(course_id)) = TRIM(UPPER($1)) 
+                       AND TRIM(UPPER(section)) = TRIM(UPPER($2))`,
+                    [courseId, sectionStr]
                 );
 
-                const currentMax = maxRows[0].maxval || 0;
+                const currentCount = parseInt(countRows[0].cnt || 0, 10);
 
-                // 3. Synchronize anyone who is lagging behind
-                if (currentMax > 0) {
+                // 3. Synchronize anyone who has an incorrect count
+                if (currentCount >= 0) {
                     await pool.query(
                         `UPDATE student_enrollment se
                          SET total_sessions = $1,
-                             attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
+                             attendance_percentage = CASE WHEN $1 > 0 THEN (attended_sessions::numeric / $1::numeric) * 100 ELSE 0 END
                          FROM students s
                          WHERE se.student_id = s.student_id
-                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3)) 
-                           AND TRIM(UPPER(s.year)) = TRIM(UPPER($4)) 
-                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($5)) 
-                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))
-                           AND se.total_sessions < $7`,
-                        [currentMax, currentMax, courseId, yearStr, dept, sectionStr, currentMax]
+                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($2)) 
+                           AND TRIM(UPPER(s.year)) = TRIM(UPPER($3)) 
+                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($4)) 
+                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($5))`,
+                        [currentCount, courseId, yearStr, dept, sectionStr]
                     );
                 }
 
@@ -2923,37 +2925,31 @@ app.get('/api/admin/repair-stats', async (req, res) => {
                 )
             `);
 
-            // 2. Recalculate total_sessions - this is tricky because total_sessions is shared per class
-            // We'll set it to the count of class_sessions for that course. 
-            // Let's use the MAX logic for total_sessions sync.
-
-            console.log('[REPAIR] Syncing total_sessions to class max...');
+            console.log('[REPAIR] Recalculating total_sessions from sessions table...');
             const { rows: groups } = await client.query(
-                `SELECT se.course_id, s.year, s.department, s.section, MAX(se.total_sessions) as max_sessions
-                 FROM student_enrollment se
-                 JOIN students s ON se.student_id = s.student_id
-                 GROUP BY se.course_id, s.year, s.department, s.section`
+                `SELECT s.course_id, s.section, COUNT(*) as actual_sessions
+                 FROM sessions s
+                 GROUP BY s.course_id, s.section`
             );
 
             for (const group of groups) {
-                const { course_id, year, department, section, max_sessions } = group;
-                const maxS = max_sessions || 0;
-                if (maxS > 0) {
-                    await client.query(
-                        `UPDATE student_enrollment se
-                         SET total_sessions = $1,
-                             attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
-                         FROM students s
-                         WHERE se.student_id = s.student_id
-                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3)) 
-                           AND TRIM(UPPER(s.year)) = TRIM(UPPER($4)) 
-                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($5)) 
-                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))
-                           AND se.total_sessions < $7`,
-                        [maxS, maxS, course_id, year, department, section, maxS]
-                    );
-                }
+                const { course_id, section, actual_sessions } = group;
+                const totalS = parseInt(actual_sessions || 0, 10);
+
+                // Update everyone in this course/section to the actual session count
+                await client.query(
+                    `UPDATE student_enrollment se
+                     SET total_sessions = $1,
+                         attendance_percentage = CASE WHEN $1 > 0 THEN (attended_sessions::numeric / $1::numeric) * 100 ELSE 0 END
+                     FROM students s
+                     WHERE se.student_id = s.student_id
+                       AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($2)) 
+                       AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))`,
+                    [totalS, course_id, section]
+                );
             }
+
+
 
             await client.query('COMMIT');
             console.log('[REPAIR] Stats Repair Completed Successfully.');
