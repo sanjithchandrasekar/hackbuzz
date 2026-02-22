@@ -1,158 +1,166 @@
-/* FacultyLogin.css */
+/* ==============================
+   Faculty Login – Fintech Theme
+================================ */
+
 .faculty-login-container {
+    position: relative;
     min-height: 100vh;
     display: flex;
     justify-content: center;
     align-items: center;
-    background: #0f172a;
-    color: white;
-    font-family: 'Exo 2', sans-serif;
-    position: relative;
+    background: #0b0f1a;
+    font-family: 'Inter', sans-serif;
     overflow: hidden;
+    color: #ffffff;
 }
 
+/* Subtle radial glow (same family as home) */
 .faculty-login-container::before {
     content: '';
     position: absolute;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(circle at 50% 50%, rgba(79, 172, 254, 0.1) 0%, transparent 50%);
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(0, 170, 255, 0.15), transparent 70%);
+    filter: blur(120px);
+    top: -120px;
+    right: -120px;
     pointer-events: none;
 }
 
+/* Back button aligned with system */
 .back-btn-login {
     position: absolute;
     top: 20px;
     left: 20px;
-    background: none;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    color: #fff;
-    padding: 8px 16px;
-    border-radius: 20px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #ffffff;
+    padding: 8px 18px;
+    border-radius: 12px;
     cursor: pointer;
-    transition: all 0.2s;
+    font-size: 14px;
+    transition: all 0.2s ease;
+    backdrop-filter: blur(8px);
 }
 
 .back-btn-login:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255,255,255,0.1);
 }
 
+/* Glass login card */
 .login-box-faculty {
-    background: rgba(15, 23, 42, 0.8);
-    backdrop-filter: blur(10px);
-    padding: 40px;
-    border-radius: 24px;
-    border: 1px solid rgba(79, 172, 254, 0.3);
+    position: relative;
     width: 100%;
-    max-width: 400px;
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(79, 172, 254, 0.1);
-    animation: fadeInUp 0.6s ease-out;
+    max-width: 420px;
+    padding: 48px 40px;
+    background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 24px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    animation: fadeInUp 0.4s ease-out;
 }
 
 @keyframes fadeInUp {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
+/* Title */
 .login-box-faculty h2 {
     text-align: center;
-    margin-bottom: 10px;
-    font-size: 28px;
-    background: linear-gradient(to right, #fff, #94a3b8);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    margin-bottom: 6px;
+    color: #ffffff;
 }
 
 .login-subtitle {
     text-align: center;
-    color: #64748b;
-    margin-bottom: 30px;
     font-size: 14px;
+    color: rgba(255,255,255,0.6);
+    margin-bottom: 32px;
 }
 
+/* Input */
 .input-group {
-    margin-bottom: 20px;
+    margin-bottom: 22px;
 }
 
 .input-group label {
     display: block;
     margin-bottom: 8px;
-    color: #cbd5e1;
-    font-size: 14px;
+    font-size: 13px;
+    color: rgba(255,255,255,0.7);
     font-weight: 500;
 }
 
 .input-group input {
     width: 100%;
     padding: 14px;
-    background: rgba(30, 41, 59, 0.5);
-    border: 1px solid #334155;
     border-radius: 12px;
-    color: white;
-    font-size: 16px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.04);
+    color: #ffffff;
+    font-size: 15px;
     outline: none;
-    transition: all 0.2s;
+    transition: all 0.2s ease;
 }
 
 .input-group input:focus {
-    border-color: #4facfe;
-    box-shadow: 0 0 0 2px rgba(79, 172, 254, 0.2);
+    border-color: #00bfff;
+    box-shadow: 0 0 0 2px rgba(0,191,255,0.15);
 }
 
+/* Error */
 .error-msg {
-    color: #ff4d4d;
-    background: rgba(255, 77, 77, 0.1);
-    padding: 10px;
-    border-radius: 8px;
     margin-bottom: 20px;
-    font-size: 14px;
+    padding: 12px;
+    border-radius: 10px;
+    background: rgba(255, 77, 77, 0.08);
+    border: 1px solid rgba(255, 77, 77, 0.25);
+    color: #ff6b6b;
+    font-size: 13px;
     text-align: center;
-    border: 1px solid rgba(255, 77, 77, 0.2);
 }
 
+/* Primary button aligned with home */
 .login-btn-faculty {
     width: 100%;
     padding: 14px;
-    background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
-    border: none;
     border-radius: 12px;
-    color: white;
-    font-size: 16px;
-    font-weight: bold;
+    border: none;
+    background: #ffffff;
+    color: #0b0f1a;
+    font-size: 14px;
+    font-weight: 600;
     cursor: pointer;
-    transition: transform 0.2s, box-shadow 0.2s;
-    text-transform: uppercase;
-    letter-spacing: 1px;
+    transition: all 0.2s ease;
 }
 
 .login-btn-faculty:hover {
+    background: #e5e5e5;
     transform: translateY(-2px);
-    box-shadow: 0 5px 15px rgba(79, 172, 254, 0.4);
 }
 
 .login-btn-faculty:disabled {
-    opacity: 0.7;
+    opacity: 0.6;
     cursor: default;
     transform: none;
 }
 
+/* Hint section */
 .hint-text {
-    margin-top: 20px;
+    margin-top: 24px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255,255,255,0.08);
     text-align: center;
-    color: #64748b;
-    font-size: 13px;
-    padding-top: 20px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 12px;
+    color: rgba(255,255,255,0.5);
 }
 
 .hint-text b {
-    color: #4facfe;
+    color: #00bfff;
     cursor: pointer;
 }

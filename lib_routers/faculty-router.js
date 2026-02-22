@@ -174,7 +174,8 @@ async function handleSubjects(req, res) {
 
 async function handleGenerateOtp(req, res) {
     try {
-        const { facultyId, courseId, year, department, section } = req.body;
+        const { facultyId, year, department, section } = req.body;
+        const courseId = req.body.courseId ? req.body.courseId.trim().toUpperCase() : null;
 
         if (!courseId || !year || !section) {
             return res.status(400).json({ success: false, error: 'courseId, year, and section are required' });
@@ -203,21 +204,15 @@ async function handleGenerateOtp(req, res) {
             return res.status(400).json({ success: false, error: 'Failed to validate course' });
         }
 
-        // Step 1.5: CREATE SESSION (Critical for students to see it)
-        const className = `${year} ${department}`.trim();
+        // Use RETURNING to get the new session_id for idempotency
+        let newSessionId = null;
         try {
-            await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
-                session_id SERIAL PRIMARY KEY, faculty_id VARCHAR(20),
-                course_id VARCHAR(20), class_name VARCHAR(50), section VARCHAR(10),
-                otp VARCHAR(10), status VARCHAR(20) DEFAULT 'active',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP
-            )`);
-
-            await pool.query(
-                'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+            const sessRes = await pool.query(
+                'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING session_id',
                 [facultyId || 'FAC001', courseId, className, section, otp, expiresAt]
             );
-            console.log(`[OTP] Created session for ${className} - ${section}`);
+            newSessionId = sessRes.rows[0]?.session_id;
+            console.log(`[OTP] Created session ${newSessionId} for ${className} - ${section}`);
         } catch (sessErr) {
             console.error('[OTP] Session creation failed:', sessErr.message);
             return res.status(500).json({ success: false, error: 'Failed to start session' });
@@ -238,39 +233,31 @@ async function handleGenerateOtp(req, res) {
             console.log(`[OTP] Auto-enrolled ${rowCount} students for ${courseId}`);
         } catch (enrollErr) {
             console.error('[OTP] Enrollment failed:', enrollErr.message);
-            // Don't fail completely - continue with sync
             console.log('[OTP] Continuing despite enrollment error');
         }
 
-        // Step 3: SYNC SESSION COUNTS
+        // Add tracking column if not exists
         try {
-            const { rows: maxRows } = await pool.query(
-                `SELECT MAX(se.total_sessions) as maxv
-                 FROM student_enrollment se
-                 JOIN students s ON se.student_id = s.student_id
-                 WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
-                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
-                [courseId, year, department, section]
-            );
+            await pool.query(`ALTER TABLE student_enrollment ADD COLUMN IF NOT EXISTS last_session_incremented INTEGER DEFAULT NULL`);
+        } catch (_) { /* column may already exist */ }
 
-            const currentMax = maxRows[0]?.maxv || 0;
-            const newTotal = currentMax + 1;
-
-            await pool.query(
+        // Step 3: Increment total_sessions ONLY once per unique session_id
+        try {
+            const { rowCount } = await pool.query(
                 `UPDATE student_enrollment se
-                 SET total_sessions = $1,
-                     attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
+                 SET total_sessions = total_sessions + 1,
+                     attendance_percentage = (attended_sessions::numeric / NULLIF(total_sessions + 1, 0)) * 100,
+                     last_session_incremented = $5
                  FROM students s
                  WHERE se.student_id = s.student_id
-                   AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3))
-                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($4))
-                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($5))
-                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))`,
-                [newTotal, newTotal, courseId, year, department, section]
+                   AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
+                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
+                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
+                   AND (se.last_session_incremented IS NULL OR se.last_session_incremented != $5)`,
+                [courseId, year, department, section, newSessionId]
             );
-            console.log(`[OTP] Synced sessions to ${newTotal}`);
+            console.log(`[OTP] Incremented total_sessions by 1 for session ${newSessionId} (${rowCount} rows)`);
         } catch (syncErr) {
             console.error('[OTP] Sync failed:', syncErr.message);
         }
@@ -426,9 +413,57 @@ async function handleClassData(req, res) {
     }
 }
 
+async function handleRestartOtp(req, res) {
+    try {
+        const { facultyId, year, department, section } = req.body;
+        const courseId = req.body.courseId ? req.body.courseId.trim().toUpperCase() : null;
+
+        if (!courseId || !year || !section) {
+            return res.status(400).json({ success: false, error: 'courseId, year, and section are required' });
+        }
+
+        const otp = Math.floor(100000 + Math.random() * 900000).toString();
+        const strictDuration = 10;
+        const expiresAt = new Date(Date.now() + strictDuration * 1000);
+        const className = `${year} ${department}`.trim();
+
+        // Update the LATEST session for this class/course that was active recently
+        // Instead of inserting a new one and incrementing counts
+        const { rows: updatedSession } = await pool.query(
+            `UPDATE sessions 
+             SET otp = $1, expires_at = $2, status = 'active'
+             WHERE session_id = (
+                SELECT session_id FROM sessions 
+                WHERE UPPER(course_id) = UPPER($3) 
+                AND UPPER(class_name) = UPPER($4)
+                AND UPPER(section) = UPPER($5)
+                ORDER BY created_at DESC LIMIT 1
+             )
+             RETURNING *`,
+            [otp, expiresAt, courseId, className, section]
+        );
+
+        if (updatedSession.length === 0) {
+            // Fallback: If no session found, just create a new one (though this shouldn't happen if they see the Restart button)
+            await pool.query(
+                'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+                [facultyId || 'FAC001', courseId, className, section, otp, expiresAt]
+            );
+        }
+
+        console.log(`[RESTART] Restarted OTP for ${className} - ${section}`);
+        res.json({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
+
+    } catch (error) {
+        console.error('Restart OTP error:', error);
+        res.status(500).json({ success: false, error: error.message });
+    }
+}
+
 async function handleStopSession(req, res) {
     try {
-        const { courseId, year, department, section } = req.body;
+        const { year, department, section } = req.body;
+        const courseId = req.body.courseId ? req.body.courseId.trim().toUpperCase() : null;
 
         if (!courseId || !year || !section) {
             return res.status(400).json({ success: false, error: 'courseId, year, and section are required' });
@@ -464,6 +499,7 @@ export default async (req, res) => {
     if (segments.length === 1) {
         if (segments[0] === 'subjects') return handleSubjects(req, res);
         if (segments[0] === 'generate-otp' && req.method === 'POST') return handleGenerateOtp(req, res);
+        if (segments[0] === 'restart-otp' && req.method === 'POST') return handleRestartOtp(req, res);
         if (segments[0] === 'stop-session' && req.method === 'POST') return handleStopSession(req, res);
         if (segments[0] === 'class-data') return handleClassData(req, res);
     }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import './MarkAttendance.css';
-import API_BASE from '../config/api';
+import API_BASE_URL from '../config/api';
 
 const MarkAttendance = ({ student, onBack }) => {
     // Stage 1: Connection
@@ -49,7 +49,7 @@ const MarkAttendance = ({ student, onBack }) => {
 
     // Sync with server time
     useEffect(() => {
-        fetch(`${API_BASE}/health`)
+        fetch(`${API_BASE_URL}/health`)
             .then(res => res.json())
             .then(data => {
                 if (data.timestamp) {
@@ -89,7 +89,7 @@ const MarkAttendance = ({ student, onBack }) => {
 
                 // Send session check with proximity and online status
                 const res = await fetch(
-                    `${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=${proximity}&isOnline=${onlineStatus}`
+                    `${API_BASE_URL}/attendance/active-session?studentId=${student.studentId}&proximity=${proximity}&isOnline=${onlineStatus}`
                 );
                 const data = await res.json();
 
@@ -193,7 +193,7 @@ const MarkAttendance = ({ student, onBack }) => {
         setIsError(false);
 
         try {
-            const res = await fetch(`${API_BASE}/attendance/mark`, {
+            const res = await fetch(`${API_BASE_URL}/attendance/mark`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -227,11 +227,9 @@ const MarkAttendance = ({ student, onBack }) => {
 
     return (
         <div className="attendance-container">
-            <button className="back-btn-att" onClick={onBack}>
-                Back to Dashboard
-            </button>
 
-            <h2 style={{ marginTop: '40px', color: '#fff', borderLeft: '4px solid #00f2fe', paddingLeft: 10 }}>Mark Attendance</h2>
+
+            <h2 style={{ marginTop: '20px', color: '#fff', borderLeft: '4px solid #00f2fe', paddingLeft: 10 }}>Mark Attendance</h2>
 
             {beaconStage !== 'connected' ? (
                 <div className="radar-container">
@@ -255,10 +253,14 @@ const MarkAttendance = ({ student, onBack }) => {
                         {beaconStage === 'scanning' ? 'Scanning...' : 'Connect to Beacon (Real)'}
                     </button>
 
-                    <button onClick={handleBypass} style={{ marginTop: 20, background: 'transparent', border: '1px dashed #555', color: '#777', cursor: 'pointer', padding: 5 }}>
-                        Dev Bypass
-                    </button>
-
+                    <div className="footer-actions">
+                        <button className="dev-bypass-btn" onClick={handleBypass} >
+                            Dev Bypass
+                        </button>
+                        <button className="text-btn" onClick={onBack}>
+                            Back to Dashboard
+                        </button>
+                    </div>
                     {message && <div style={{ marginTop: 20, color: '#ff4d4d' }}>{message}</div>}
                 </div>
             ) : (
@@ -274,7 +276,7 @@ const MarkAttendance = ({ student, onBack }) => {
                                 )}
                                 {isOnline && (
                                     <div style={{
-                                        background: proximityDirection === 'Front' ? '#4ade80' : proximityDirection === 'Side' ? '#fbbf24' : proximityDirection === 'Back' ? '#f87171' : '#94a3b8',
+                                        background: proximityDirection === 'Front' ? '#2d7c4a' : proximityDirection === 'Side' ? '#fbbf24' : proximityDirection === 'Back' ? '#f87171' : '#94a3b8',
                                         padding: '4px 8px',
                                         borderRadius: '4px',
                                         fontSize: '11px',
@@ -297,7 +299,7 @@ const MarkAttendance = ({ student, onBack }) => {
                                 <div style={{
                                     background: 'rgba(74, 222, 128, 0.1)',
                                     border: '1px solid #4ade80',
-                                    color: '#4ade80',
+                                    color: '#11301c',
                                     padding: '15px',
                                     borderRadius: 8,
                                     marginBottom: 10
@@ -370,6 +372,9 @@ const MarkAttendance = ({ student, onBack }) => {
                             style={{ opacity: (!currentSession) ? 0.5 : 1, cursor: (!currentSession) ? 'not-allowed' : 'pointer' }}
                         >
                             {submitting ? 'Verifying...' : 'Submit Attendance'}
+                        </button>
+                        <button type="button" className="text-btn" onClick={onBack}>
+                            Back to Dashboard
                         </button>
                     </form>
                 </div>

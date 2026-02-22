@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import './Dashboard.css';
 import API_BASE from '../config/api';
 
-const CreateFaculty = () => {
+const CreateFaculty = ({ onNavigate }) => {
     // fields: name, id, email, department
     const [formData, setFormData] = useState({
         name: '',
@@ -110,9 +110,12 @@ const CreateFaculty = () => {
                 </div>
 
                 <div className="form-actions">
-                    <button type="submit" className="submit-action-btn">
-                        Create Faculty Profile
+                    <button type="submit" className="role-btn">
+                        Create Profile
                     </button>
+                    <button className="back-home-btn" onClick={() => onNavigate('home')}>
+                        ← Back to Home
+                    </button>                    
                 </div>
             </form>
         </div>

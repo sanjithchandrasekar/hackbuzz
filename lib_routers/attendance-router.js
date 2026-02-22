@@ -155,6 +155,7 @@ async function handleMark(req, res) {
                 }
 
                 // 3. Increment attended_sessions safely
+                const targetCourseId = String(session.rows[0].course_id).toUpperCase();
                 await pool.query(
                     `UPDATE student_enrollment 
                      SET attended_sessions = attended_sessions + 1,
@@ -162,8 +163,10 @@ async function handleMark(req, res) {
                             WHEN total_sessions > 0 THEN ((attended_sessions + 1)::numeric / total_sessions) * 100 
                             ELSE 100 
                          END
-                     WHERE student_id = $1::TEXT AND (course_id = $2::TEXT OR UPPER(course_id) = UPPER($2::TEXT))`,
-                    [studentIdStr, session.rows[0].course_id]
+                     WHERE student_id = $1::TEXT 
+                       AND UPPER(course_id) = $2::TEXT
+                       AND status = 'active'`,
+                    [studentIdStr, targetCourseId]
                 );
             }
 
@@ -199,7 +202,7 @@ export default async (req, res) => {
                 // First try to find session by OTP
                 if (otp) {
                     const sessionRes = await pool.query(
-                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'", 
+                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'",
                         [otp]
                     );
                     if (sessionRes.rows.length > 0) {

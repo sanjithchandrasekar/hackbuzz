@@ -113,13 +113,13 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
                     // Only include subjects that are in the student's timetable (if timetable exists)
                     const allCourses = Object.values(courseMap);
-                    const filteredSubjects = timetableSubjects.length > 0
-                        ? allCourses.filter(c =>
-                            timetableSubjects.some(subj =>
+                    const filteredSubjects = timetableSubjects.length > 0 
+                        ? allCourses.filter(c => 
+                            timetableSubjects.some(subj => 
                                 c.course_name.toUpperCase() === subj.toUpperCase() ||
                                 c.course_id.toUpperCase() === subj.toUpperCase()
                             )
-                        )
+                          )
                         : allCourses;
 
                     // Recalculate percentages
@@ -206,7 +206,7 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
             fetch(
                 `${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=Dashboard&isOnline=false`,
                 { method: 'GET', keepalive: true }
-            ).catch(() => { });
+            ).catch(() => {});
         };
 
         document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -257,13 +257,19 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
     if (loading && !data) {
         return (
             <div className="student-dashboard skeleton-dashboard">
-                <div className="student-dash-header skeleton-box" style={{ height: '150px' }}></div>
+                <header className="student-dash-header skeleton-pulse">
+                    <div className="profile-section">
+                        <div className="avatar skeleton-box"></div>
+                        <div className="profile-info">
+                            <div className="skeleton-line" style={{ width: '150px' }}></div>
+                            <div className="skeleton-line" style={{ width: '100px' }}></div>
+                        </div>
+                    </div>
+                </header>
                 <div className="dashboard-content">
-                    <div className="skeleton-box" style={{ width: '200px', height: '30px', margin: '40px 0 20px 0' }}></div>
-                    <div className="courses-grid">
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
-                            <div key={i} className="course-stat-card skeleton-box" style={{ height: '220px' }}></div>
-                        ))}
+                    <div className="overall-stat-card skeleton-box skeleton-pulse"></div>
+                    <div className="courses-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+                        {[1, 2, 3, 4].map(i => <div key={i} className="course-stat-card skeleton-box skeleton-pulse" style={{ height: '150px' }}></div>)}
                     </div>
                 </div>
             </div>
@@ -278,16 +284,6 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
     return (
         <div className="student-dashboard">
-            {activeSession && (
-                <div className="active-session-banner" onClick={onMarkAttendance}>
-                    <div className="banner-content">
-                        <strong>Active Session detected: {activeSession.courseName}</strong>
-                        <span>Mark your attendance now to be counted!</span>
-                    </div>
-                    <button className="banner-btn">Mark Attendance</button>
-                </div>
-            )}
-
             <header className="student-dash-header">
                 <div className="profile-section">
                     <div className="avatar">
@@ -299,43 +295,56 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         <span className="dept-info">{studentInfo.department} • {studentInfo.year} Year • Sec {studentInfo.section}</span>
                     </div>
                 </div>
-
-                <div className="overall-attendance-container">
-                    <div className="attendance-label-group">
+                <div className="overall-attendance-mid">
+                    <div className="attendance-text">
                         <h3>Overall Attendance</h3>
-                        <div className={`status-message ${parseFloat(overallAttendance) < 75 ? 'critically-low' : 'good'}`}>
+                        <div className="status-message">
                             {parseFloat(overallAttendance) < 75
-                                ? 'Attendance is critically low!'
-                                : "You're doing great!"}
+                                ? <span className="danger">Attendance is critically low!</span>
+                                : <span className="success">You're doing great!</span>}
                         </div>
                     </div>
-                    <div className="overall-ring-wrapper">
-                        <svg viewBox="0 0 36 36" className="circular-chart">
-                            <path className="circle-bg"
-                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                            />
-                            <path className="circle"
-                                strokeDasharray={`${overallAttendance}, 100`}
-                                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                style={{ stroke: overallAttendance < 75 ? '#ff4d4d' : '#3b82f6' }}
-                            />
-                            <text x="18" y="20.35" className="percentage-text">{overallAttendance}%</text>
-                        </svg>
+                    <div className="attendance-chart">
+                        <div className="attendance-ring">
+                            <svg viewBox="0 0 36 36" className="circular-chart">
+                                <path className="circle-bg"
+                                    d="M18 2.0845
+                                    a 15.9155 15.9155 0 0 1 0 31.831
+                                    a 15.9155 15.9155 0 0 1 0 -31.831"
+                                />
+                                <path className="circle"
+                                    strokeDasharray={`${overallAttendance}, 100`}
+                                    d="M18 2.0845
+                                    a 15.9155 15.9155 0 0 1 0 31.831
+                                    a 15.9155 15.9155 0 0 1 0 -31.831"
+                                    style={{ stroke: overallAttendance < 75 ? '#ff4d4d' : '#00f2fe' }}
+                                />
+                                <text x="18" y="20.35" className="percentage-text">{overallAttendance}%</text>
+                            </svg>
+                        </div>
                     </div>
                 </div>
-
                 <div className="header-actions">
-                    <button
-                        className="mark-att-btn"
-                        onClick={onMarkAttendance}
-                    >
-                        Mark Attendance
-                    </button>
-                    <button className="logout-btn" onClick={onLogout}>Logout</button>
+                    {loading && data && (
+                        <div className="refresh-indicator">
+                            <span className="refresh-dot"></span>
+                            Updating...
+                        </div>
+                    )}
+                    <div className="action-buttons">
+                        <button
+                            className="mark-att-btn"
+                            onClick={onMarkAttendance}
+                        >
+                            Mark Attendance
+                        </button>
+                        <button className="logout-btn" onClick={onLogout}>Logout</button>
+                    </div>
                 </div>
             </header>
 
             <div className="dashboard-content">
+                {/* Course List */}
                 <div className="courses-section">
                     <h3>My Subject Attendance</h3>
                     <div className="courses-grid">
@@ -348,13 +357,13 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                                 <div className="attendance-bar-container">
                                     <div className="bar-label">
                                         <span>Attendance</span>
-                                        <span className="percent-val">
+                                        <span className={parseFloat(course.attendance_percentage) < 75 ? 'low' : 'good'}>
                                             {course.attendance_percentage}%
                                         </span>
                                     </div>
                                     <div className="progress-track">
                                         <div
-                                            className={`progress-fill ${parseFloat(course.attendance_percentage) < 75 ? 'low' : ''}`}
+                                            className={`progress-fill ${parseFloat(course.attendance_percentage) < 75 ? 'danger-fill' : 'success-fill'}`}
                                             style={{ width: `${course.attendance_percentage}%` }}
                                         ></div>
                                     </div>
@@ -378,14 +387,47 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         ))}
                     </div>
                 </div>
-            </div>
 
-            {loading && data && (
-                <div className="refresh-indicator">
-                    <span className="refresh-dot"></span>
-                    Updating...
+                {/* Weekly Timetable View (Fixed Schedule) */}
+                <div className="courses-section">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <h3>Weekly Timetable</h3>
+                    </div>
+                    <div className="timetable-wrapper-dash">
+                        <table className="timetable-grid-dash">
+                            <thead>
+                                <tr>
+                                    <th>Day/Prd</th>
+                                    {periods.map(p => <th key={p}>{p}</th>)}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {days.map(day => (
+                                    <tr key={day}>
+                                        <td className="day-header-dash">{day.substring(0, 3)}</td>
+                                        {periods.map(p => {
+                                            const key = `${day}-${p}`;
+                                            const courseId = schedule[key]; // Text from DEFAULT_SCHEDULE
+                                            const course = data && data.courses ? data.courses.find(c => c.course_id === courseId) : null;
+                                            const displayText = course ? course.course_name : courseId;
+
+                                            return (
+                                                <td key={key} className={displayText ? 'filled-slot-dash' : 'empty-slot-dash'}>
+                                                    {displayText ? (
+                                                        <div className="slot-content-dash" title={displayText}>
+                                                            <span className="slot-code-dash">{displayText}</span>
+                                                        </div>
+                                                    ) : <span className="dash-placeholder">-</span>}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
-            )}
+            </div>
         </div>
     );
 };

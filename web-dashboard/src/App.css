@@ -7,13 +7,18 @@
     padding: 0;
     box-sizing: border-box;
 }
-
+html {
+    background: #0b0f1a;
+    scrollbar-gutter: stable;
+    
+}
 html,
 body {
     width: 100%;
     margin: 0;
     padding: 0;
     overflow-x: hidden;
+    scrollbar-gutter: stable;
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -21,11 +26,163 @@ body {
 
 body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background: #0f172a;
+    /* background: #0f172a; */
+    background: transparent; /* let html handle it */
     color: #f8fafc;
 }
 
-/* Home Page */
+   /* ===============================
+   Fintech Home Redesign
+================================ */
+.landing-title {
+    font-size: clamp(42px, 4vw, 24px);
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    color: #ffffff;
+}
+
+.landing-title span {
+    background: linear-gradient(to right, #00bfff, #007bff);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+}
+
+.home-page {
+    position: relative;
+    min-height: 100svh;
+    background: #0b0f1a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* overflow: hidden; */
+    font-family: 'Inter', sans-serif;
+}
+
+.home-overlay {
+    position: absolute;
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(0, 170, 255, 0.15), transparent 70%);
+    filter: blur(120px);
+    top: -100px;
+    right: -100px;
+}
+
+.home-container {
+    position: relative;
+    text-align: center;
+    width: 100%;
+    max-width: 1200px;
+    padding: 40px 20px;
+}
+
+.home-title {
+    font-size: 32px;
+    font-weight: 300;
+    letter-spacing: -1px;
+    color: #ffffff;
+}
+
+.home-subtitle {
+    margin-top: 12px;
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 16px;
+}
+
+.role-cards {
+    margin-top: 60px;
+    display: flex;
+    gap: 30px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+.role-card {
+    background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(12px);
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    position: relative;
+    padding: 28px;
+    transition: all 0.3s ease;
+
+    box-shadow:
+        0 0 0 1px rgba(255,255,255,0.04),
+        0 20px 40px rgba(0, 0, 0, 0.35);
+}
+
+.role-card:hover {
+    transform: translateY(-8px);
+    border-color: rgba(255,255,255,0.2);
+}
+.role-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 20px;
+    bottom: 20px;
+    width: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to bottom, #00bfff, #007bff);
+}
+
+.role-card h2 {
+    color: #ffffff;
+    font-size: 22px;
+    margin-bottom: 10px;
+}
+
+.role-card p {
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 14px;
+    margin-bottom: 30px;
+}
+
+.role-btn {
+    background: rgba(255,255,255,0.9);
+    color: #0b0f1a;
+    border: none;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.role-btn:hover {
+    background: #f0f0f0;
+}
+
+.role-accent {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    width: 4px;
+    border-radius: 20px 0 0 20px;
+}
+
+/* Role Colors */
+/* .admin-card .role-accent {
+    background: #7b5cff;
+}
+
+.student-card .role-accent {
+    background: #00bfff;
+}
+
+.faculty-card .role-accent {
+    background: #00c896;
+} */
+
+/* Slightly emphasize student card */
+.featured {
+    transform: scale(1.05);
+}
+
+
+/* Home Page 
 .home-page {
     min-height: 100vh;
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
@@ -43,7 +200,7 @@ body {
 
 .home-container h1 {
     font-size: clamp(32px, 8vw, 64px);
-    /* Fluid typography */
+
     color: white;
     margin-bottom: 16px;
     font-weight: 800;
@@ -126,7 +283,7 @@ body {
 .mobile-btn {
     background: linear-gradient(135deg, #f43f5e, #ec4899);
 }
-
+*/
 /* Global Responsive Back Button */
 .back-btn {
     position: fixed;
@@ -149,7 +306,22 @@ body {
     background: rgba(30, 41, 59, 1);
     transform: translateX(-4px);
 }
+.text-btn {
+    background: none;
+    border: none;
+    color: #94a3b8;
+    font-size: 14px;
+    cursor: pointer;
+    margin-top: 16px;
 
+    display: block;          /* important */
+    width: 100%;             /* take full width */
+    text-align: center;      /* center text */
+}
+
+.text-btn:hover {
+    color: #ffffff;
+}
 /* Loading Screen */
 .loader-ring {
     width: 60px;
@@ -201,4 +373,5 @@ body {
         padding: 8px 14px;
         font-size: 13px;
     }
+    
 }

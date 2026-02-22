@@ -1,16 +1,34 @@
 /* MarkAttendance.css */
 .attendance-container {
     min-height: 100vh;
-    background: #0f172a;
-    color: white;
-    padding: 20px;
+    background-color: var(--dark-bg);
+    background-image:
+        linear-gradient(rgba(255, 204, 0, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 204, 0, 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+
+    color: var(--text-primary);
+    padding: 40px 20px;
     display: flex;
     flex-direction: column;
     align-items: center;
     position: relative;
-    font-family: 'Exo 2', sans-serif;
+    font-family: var(--font-body);
+}
+.dev-bypass-btn {
+    background: none;
+    border: none;
+    color: #94a3b8;
+    font-size: 14px;
+    cursor: pointer;
+    margin-top: 18px;
+    padding: 0;              /* remove extra height */
+    white-space: nowrap;     /* keep in one line */
 }
 
+.dev-bypass-btn:hover {
+    color: #fff;
+}
 .back-btn-att {
     position: absolute;
     top: 20px;
@@ -33,21 +51,42 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    margin-top: 50px;
+    margin-top: 20px;
+}
+.footer-actions {
+    margin-top: 20px;
+    display: flex;
+    gap: 24px;
+    justify-content: center; /* or flex-start if you want left aligned */
+    align-items: center;
 }
 
 .beacon-radar {
-    width: 150px;
-    height: 150px;
-    background: rgba(0, 242, 254, 0.05);
+    width: 160px;
+    height: 160px;
     border-radius: 50%;
-    border: 1px solid rgba(0, 242, 254, 0.2);
+
     position: relative;
+    overflow: visible;
+
+    /* Stronger visible background */
+    background: radial-gradient(
+        circle at center,
+        rgba(0, 242, 254, 0.08),
+        rgba(255,255,255,0.02)
+    );
+
+    border: 1px solid rgba(0, 242, 254, 0.3);
+
     display: flex;
     justify-content: center;
     align-items: center;
-    margin: 40px auto;
-    font-size: 40px;
+
+    margin: 20px auto;
+
+    box-shadow:
+        0 0 30px rgba(0, 242, 254, 0.15),
+        inset 0 0 30px rgba(0, 242, 254, 0.05);
 }
 
 .beacon-radar.scanning::before,
@@ -57,7 +96,7 @@
     width: 100%;
     height: 100%;
     border-radius: 50%;
-    border: 2px solid #00f2fe;
+    border: 2px solid var(--primary-accent);
     opacity: 0;
     animation: pulse 2s infinite ease-out;
     will-change: transform, opacity;
@@ -88,23 +127,19 @@
 }
 
 .connect-btn {
-    background: #00f2fe;
-    color: #0b1120;
+    background: linear-gradient(135deg, #00f2fe 0%, #4facfe 100%);
+    color: #0b0f1a;
     border: none;
-    padding: 15px 40px;
-    border-radius: 30px;
-    font-size: 16px;
-    font-weight: bold;
+    padding: 14px 36px;
+    border-radius: 12px;
+    font-weight: 600;
     cursor: pointer;
-    transition: all 0.3s;
-    box-shadow: 0 0 20px rgba(0, 242, 254, 0.2);
-    text-transform: uppercase;
-    letter-spacing: 1px;
+    transition: all 0.2s ease;
 }
 
 .connect-btn:hover {
-    transform: scale(1.05);
-    box-shadow: 0 0 30px rgba(0, 242, 254, 0.4);
+    transform: translateY(-3px);
+    box-shadow: 0 10px 25px rgba(0, 123, 255, 0.3);
 }
 
 .connect-btn:disabled {
@@ -118,13 +153,16 @@
 /* OTP Section */
 .otp-section {
     width: 100%;
-    max-width: 400px;
-    background: rgba(255, 255, 255, 0.03);
+    max-width: 420px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(12px);
     padding: 30px;
     border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-    margin-top: 20px;
+    border: 1px solid var(--border-color);
+    margin-top: 30px;
+    box-shadow:
+        0 0 0 1px rgba(255,255,255,0.04),
+        0 20px 40px rgba(0,0,0,0.35);
 }
 
 @keyframes slideUp {
@@ -142,7 +180,7 @@
 .success-banner {
     background: rgba(34, 197, 94, 0.2);
     border: 1px solid #22c55e;
-    color: #4ade80;
+    color: #c9e2d2;
     padding: 15px;
     border-radius: 10px;
     text-align: center;
@@ -168,8 +206,9 @@
 .otp-input {
     width: 100%;
     padding: 15px;
-    background: #1e293b;
-    border: 1px solid #334155;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
     color: white;
     border-radius: 10px;
     font-size: 16px;
@@ -179,7 +218,8 @@
 
 .subject-select:focus,
 .otp-input:focus {
-    border-color: #00f2fe;
+    border-color: var(--primary-accent);
+    box-shadow: 0 0 0 2px rgba(0,191,255,0.2);
 }
 
 .otp-input {
@@ -192,23 +232,27 @@
 
 .submit-att-btn {
     width: 100%;
-    background: linear-gradient(135deg, #00f2fe 0%, #4facfe 100%);
-    color: #fff;
-    border: none;
+    background: var(--panel-bg);
+    color: var(--text-primary);
+    border: 1px solid rgba(0, 242, 254, 0.4);
     padding: 16px;
     border-radius: 12px;
     font-size: 16px;
-    font-weight: bold;
+    font-weight: 600;
     cursor: pointer;
     margin-top: 10px;
-    transition: opacity 0.2s;
+    transition: all 0.25s ease;
 }
 
 .submit-att-btn:hover {
-    opacity: 0.9;
+    border-color: #00f2fe;
+    box-shadow: 0 0 20px rgba(0, 242, 254, 0.15);
+    transform: translateY(-2px);
 }
 
 .submit-att-btn:disabled {
     opacity: 0.5;
-    cursor: default;
+    cursor: not-allowed;
+    box-shadow: none;
+    transform: none;
 }

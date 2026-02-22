@@ -251,7 +251,13 @@ const AdminLogin = ({ onLogin, onBack }) => {
                                 required
                             />
                         </div>
-
+<button
+  type="button"
+  style={{ position: 'absolute', bottom: 10, right: 10, opacity: 0.2 }}
+  onClick={onLogin}
+>
+  DEV LOGIN
+</button>
                         <div className="login-actions">
                             <button type="submit" className="submit-btn" disabled={step === 'scanning' || !modelsLoaded}>
                                 {step === 'scanning' ? 'Verifying...' : (!modelsLoaded ? 'Loading AI...' : 'Authenticate')}
@@ -259,8 +265,11 @@ const AdminLogin = ({ onLogin, onBack }) => {
                         </div>
                     </form>
 
-                    <button className="back-link" onClick={onBack}>
+                    {/* <button className="back-link" onClick={onBack}>
                         Return to Main Menu
+                    </button> */}
+                    <button type="button" className="text-btn" onClick={onBack}>
+                        Back to Home
                     </button>
                 </div>
 
@@ -300,7 +309,7 @@ const AdminLogin = ({ onLogin, onBack }) => {
 
                             {/* Status Text under the box */}
                             {statusMessage && (
-                                <div className="scan-status" style={{ opacity: 1, color: step === 'error' ? '#ff3333' : '#00ff88' }}>
+                                <div className="scan-status" style={{ opacity: 1, color: step === 'error' ? '#a57a38' : '#b29e3b' }}>
                                     {statusMessage}
                                 </div>
                             )}

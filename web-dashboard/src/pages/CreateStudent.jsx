@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import './Dashboard.css';
 import API_BASE from '../config/api';
 
-const CreateStudent = () => {
+const CreateStudent = ({ onNavigate }) => {
     // fields: name, rollnumber, email, department, year, class, section
     const [formData, setFormData] = useState({
         name: '',
@@ -58,20 +58,20 @@ const CreateStudent = () => {
         <div className="form-container">
             <h2 className="page-title">Create New Student Profile</h2>
             <form onSubmit={handleSubmit}>
-                <div className="form-grid">
-                    <div className="form-group">
-                        <label className="form-label">Full Name</label>
-                        <input
-                            type="text"
-                            name="name"
-                            className="form-input"
-                            value={formData.name}
-                            onChange={handleChange}
-                            placeholder="e.g. Shanjay Mohanraj"
-                            required
-                        />
-                    </div>
-                    <div className="form-group">
+                    <div className="form-row row-1">
+                        <div className="form-group">
+                            <label className="form-label">Full Name</label>
+                            <input
+                                type="text"
+                                name="name"
+                                className="form-input"
+                                value={formData.name}
+                                onChange={handleChange}
+                                placeholder="e.g. Shanjay Mohanraj"
+                                required
+                            />
+                        </div>
+                        <div className="form-group">
                         <label className="form-label">Roll Number</label>
                         <input
                             type="text"
@@ -95,6 +95,8 @@ const CreateStudent = () => {
                             required
                         />
                     </div>
+                </div>
+                <div className="form-row row-2">
                     <div className="form-group">
                         <label className="form-label">Department</label>
                         <select
@@ -155,8 +157,11 @@ const CreateStudent = () => {
                 </div>
 
                 <div className="form-actions">
-                    <button type="submit" className="submit-action-btn">
+                    <button type="submit" className="role-btn">
                         Create Profile
+                    </button>
+                    <button className="back-home-btn" onClick={() => onNavigate('home')}>
+                        ← Back to Home
                     </button>
                 </div>
             </form>

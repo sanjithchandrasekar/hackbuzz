@@ -158,34 +158,88 @@ function App() {
             return <FacultyDashboard faculty={facultyUser} onLogout={() => { setFacultyUser(null); setCurrentPage('home'); }} />;
         }
 
-        // Home page
+        // // Home page
+        // if (currentPage === 'home') {
+        //     return (
+        //         <div className="home-page">
+        //             <div className="home-container">
+        //                 <h1>Attendance System</h1>
+        //                 <p className="subtitle">Select your role to continue</p>
+
+        //                 <div className="role-cards">
+        //                     <div className="role-card" onClick={handleAdminClick}>
+        //                         <div className="role-icon"></div>
+        //                         <h2>Admin</h2>
+        //                         <p>Manage users, view reports, and system settings</p>
+        //                         <button className="role-btn">Enter as Admin</button>
+        //                     </div>
+
+        //                     <div className="role-card" onClick={() => setCurrentPage('student')}>
+        //                         <div className="role-icon"></div>
+        //                         <h2>Student</h2>
+        //                         <p>Check attendance, view history, and stats</p>
+        //                         <button className="role-btn mobile-btn">Enter as Student</button>
+        //                     </div>
+
+        //                     <div className="role-card" onClick={() => setCurrentPage('faculty')}>
+        //                         <div className="role-icon"></div>
+        //                         <h2>Faculty</h2>
+        //                         <p>Start sessions and manage classroom display</p>
+        //                         <button className="role-btn classroom-btn">Enter as Faculty</button>
+        //                     </div>
+        //                 </div>
+        //             </div>
+        //         </div>
+        //     );
+        // }
+
+        // Home Page (Fintech Redesign)
         if (currentPage === 'home') {
             return (
                 <div className="home-page">
+                    <div className="home-overlay"></div>
+
                     <div className="home-container">
-                        <h1>Attendance System</h1>
-                        <p className="subtitle">Select your role to continue</p>
+                        <div className="home-header">
+                            <h1 class="landing-title">KEC Campus - <span>Attendance Intelligence</span></h1>
+                            <p className="home-subtitle">
+                                Secure. Real-time. Role-based access.
+                            </p>
+                        </div>
 
                         <div className="role-cards">
-                            <div className="role-card" onClick={handleAdminClick}>
-                                <div className="role-icon"></div>
+                            <div
+                                className="role-card admin-card"
+                                onClick={() =>
+                                    isAdminLoggedIn
+                                        ? setCurrentPage('dashboard')
+                                        : setCurrentPage('admin-login')
+                                }
+                            >
+                                <div className="role-accent"></div>
                                 <h2>Admin</h2>
-                                <p>Manage users, view reports, and system settings</p>
-                                <button className="role-btn">Enter as Admin</button>
+                                <p>Manage users, reports, and system control</p>
+                                <button className="role-btn">Access Admin</button>
                             </div>
 
-                            <div className="role-card" onClick={() => setCurrentPage('student')}>
-                                <div className="role-icon"></div>
+                            <div
+                                className="role-card student-card featured"
+                                onClick={() => setCurrentPage('student')}
+                            >
+                                <div className="role-accent"></div>
                                 <h2>Student</h2>
-                                <p>Check attendance, view history, and stats</p>
-                                <button className="role-btn mobile-btn">Enter as Student</button>
+                                <p>View attendance analytics and activity history</p>
+                                <button className="role-btn">Access Student</button>
                             </div>
 
-                            <div className="role-card" onClick={() => setCurrentPage('faculty')}>
-                                <div className="role-icon"></div>
+                            <div
+                                className="role-card faculty-card"
+                                onClick={() => setCurrentPage('faculty')}
+                            >
+                                <div className="role-accent"></div>
                                 <h2>Faculty</h2>
-                                <p>Start sessions and manage classroom display</p>
-                                <button className="role-btn classroom-btn">Enter as Faculty</button>
+                                <p>Launch sessions and manage live classrooms</p>
+                                <button className="role-btn">Access Faculty</button>
                             </div>
                         </div>
                     </div>

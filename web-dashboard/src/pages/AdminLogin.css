@@ -2,12 +2,12 @@
 
 /* --- Theme Variables: Cyber Gold --- */
 :root {
-    --primary-gold: #ffcc00;
+    --primary-gold: #3b82f6;
     /* Rich Cyber Gold */
-    --gold-glow: rgba(255, 204, 0, 0.6);
-    --dark-bg: #0a0b10;
-    --panel-bg: rgba(16, 18, 27, 0.85);
-    --border-color: rgba(255, 204, 0, 0.2);
+    --gold-glow: rgba(59, 130, 246, 0.6);
+    --dark-bg: #090f1c;
+    --panel-bg: rgba(17, 25, 40, 0.85);
+    --border-color: rgba(0, 8, 255, 0.2);
     --text-primary: #ffffff;
     --text-muted: rgba(255, 255, 255, 0.5);
     --font-heading: 'Rajdhani', sans-serif;
@@ -15,30 +15,34 @@
 }
 
 .admin-login-container {
-    min-height: 100vh;
+    min-height: 100svh;
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: var(--dark-bg);
-    /* Hexagonal Mesh Background */
-    background-image:
-        linear-gradient(30deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
-        linear-gradient(150deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
-        linear-gradient(30deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
-        linear-gradient(150deg, #111 12%, transparent 12.5%, transparent 87%, #111 87.5%, #111),
-        linear-gradient(60deg, rgba(255, 204, 0, 0.05) 25%, transparent 25.5%, transparent 75%, rgba(255, 204, 0, 0.05) 75%, rgba(255, 204, 0, 0.05)),
-        linear-gradient(60deg, rgba(255, 204, 0, 0.05) 25%, transparent 25.5%, transparent 75%, rgba(255, 204, 0, 0.05) 75%, rgba(255, 204, 0, 0.05));
-    background-size: 80px 140px;
-    background-position: 0 0, 0 0, 40px 70px, 40px 70px, 0 0, 40px 70px;
-    font-family: var(--font-body);
+    background: #0b0f1a;
+    position: relative;
+    font-family: 'Inter', sans-serif;
     padding: 20px;
 }
 
-.login-card {
+/* Same glow as home page */
+.admin-login-container::before {
+    content: "";
+    position: absolute;
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(0, 170, 255, 0.15), transparent 70%);
+    filter: blur(120px);
+    top: -100px;
+    right: -100px;
+    z-index: 0;
+}
+
+/* .login-card {
     display: flex;
     width: 900px;
     max-width: 95vw;
-    min-height: 550px;
+    min-height: 500px;
     height: auto;
     background: var(--panel-bg);
     border: 1px solid var(--border-color);
@@ -47,12 +51,31 @@
     overflow: hidden;
     animation: slideInUp 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* Cyber Cut Corner */
+    
     clip-path: polygon(20px 0, 100% 0,
             100% calc(100% - 20px), calc(100% - 20px) 100%,
             0 100%, 0 20px);
-}
+} */
+.login-card {
+    position: relative;
+    display: flex;
+    width: 900px;
+    max-width: 95vw;
+    min-height: 350px;
 
+    background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(12px);
+
+    border-radius: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+
+    box-shadow:
+        0 0 0 1px rgba(255,255,255,0.04),
+        0 20px 40px rgba(0, 0, 0, 0.35);
+
+    overflow: hidden;
+    z-index: 1;
+}
 @keyframes slideInUp {
     from {
         opacity: 0;
@@ -144,67 +167,55 @@
 }
 
 .input-label {
-    position: absolute;
-    top: -10px;
-    left: 12px;
-    background: var(--dark-bg);
-    /* Match bg to hide line */
-    padding: 0 6px;
+    display: block;
+    margin-bottom: 8px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 1px;
     font-weight: 600;
-    z-index: 2;
 }
 
 .input-field {
     width: 100%;
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 4px;
-    padding: 16px 18px;
-    color: var(--primary-gold);
-    font-size: 16px;
-    font-family: var(--font-body);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 14px 16px;
+    color: #ffffff;
+    font-size: 15px;
     transition: all 0.3s ease;
     outline: none;
 }
 
 .input-field:focus {
-    border-color: var(--primary-gold);
-    box-shadow: 0 0 15px rgba(255, 204, 0, 0.1);
+    border-color: #00bfff;
+    box-shadow: 0 0 0 3px rgba(0, 191, 255, 0.15);
 }
 
 .login-actions {
     margin-top: 30px;
 }
-
 .submit-btn {
     width: 100%;
-    background: var(--primary-gold);
-    color: black;
+    background: #ffffff;
+    color: #0b0f1a;
     border: none;
-    padding: 16px;
-    font-size: 16px;
-    font-weight: 700;
-    font-family: var(--font-heading);
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+    padding: 12px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 14px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 0.2s ease;
 }
 
 .submit-btn:hover:not(:disabled) {
-    background: #ffd633;
+    background: #e5e5e5;
     transform: translateY(-2px);
-    box-shadow: 0 5px 20px rgba(255, 204, 0, 0.3);
 }
 
 .submit-btn:disabled {
-    background: #333;
-    color: #666;
+    opacity: 0.7;
     cursor: not-allowed;
 }
 
@@ -266,7 +277,7 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    border: 2px solid rgba(255, 204, 0, 0.3);
+    border: 2px solid rgba(71, 71, 71, 0.347);
     z-index: 5;
     /* HUD Corners */
 }

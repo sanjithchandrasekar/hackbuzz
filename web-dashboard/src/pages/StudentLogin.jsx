@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import './StudentLogin.css';
-import API_BASE from '../config/api';
+import API_BASE_URL from '../config/api';
 
 const StudentLogin = ({ onLogin, onBack }) => {
     const [rollNumber, setRollNumber] = useState('');
@@ -13,7 +13,7 @@ const StudentLogin = ({ onLogin, onBack }) => {
         setLoading(true);
 
         try {
-            const response = await fetch(`${API_BASE}/student/login`, {
+            const response = await fetch(`${API_BASE_URL}/student/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ rollNumber })
@@ -27,7 +27,8 @@ const StudentLogin = ({ onLogin, onBack }) => {
                 setError(data.error || 'Login failed');
             }
         } catch (err) {
-            setError('System error. Please try again.');
+            //setError('System error. Please try again.');
+            setError(err.message || 'System error. Please try again.');
         } finally {
             setLoading(false);
         }

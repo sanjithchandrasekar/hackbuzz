@@ -1,3 +1,49 @@
+d: \Attendance1 > git commit && git push
+On branch main
+Your branch is up to date with 'origin/main'.
+
+Changes not staged for commit:
+    (use "git add <file>..." to update what will be committed)
+(use "git restore <file>..." to discard changes in working directory)
+modified: api / index.js
+modified: backend / src / server.js
+modified: lib_routers / attendance - router.js
+modified: lib_routers / faculty - router.js
+modified: package.json
+modified: web - dashboard / src / App.css
+modified: web - dashboard / src / App.js
+modified: web - dashboard / src / pages / AdminLogin.css
+modified: web - dashboard / src / pages / AdminLogin.jsx
+modified: web - dashboard / src / pages / CreateFaculty.jsx
+modified: web - dashboard / src / pages / CreateStudent.jsx
+modified: web - dashboard / src / pages / Dashboard.css
+modified: web - dashboard / src / pages / Dashboard.jsx
+modified: web - dashboard / src / pages / FacultyDashboard.css
+modified: web - dashboard / src / pages / FacultyDashboard.jsx
+modified: web - dashboard / src / pages / FacultyLogin.css
+modified: web - dashboard / src / pages / FacultyLogin.jsx
+modified: web - dashboard / src / pages / MarkAttendance.css
+modified: web - dashboard / src / pages / MarkAttendance.jsx
+modified: web - dashboard / src / pages / StudentDashboard.css
+modified: web - dashboard / src / pages / StudentDashboard.jsx
+modified: web - dashboard / src / pages / StudentLogin.css
+modified: web - dashboard / src / pages / StudentLogin.jsx
+
+Untracked files:
+(use "git add <file>..." to include in what will be committed)
+backend / src / check_course_names.js
+backend / src / check_groups.js
+backend / src / cleanup_enrollments.js
+backend / src / end_all_sessions.js
+backend / src / fast_cleanup.js
+backend / src / thorough_cleanup.js
+backend / src / ultra_fast_cleanup.js
+end_all_sessions.bat
+mem0 - mcp /
+    scripts / check_duplicates.js
+scripts / end_all_sessions.js
+
+no changes added to commit(use "git add" and / or "git commit -a")
 import React, { useState, useEffect } from 'react';
 import './FacultyDashboard.css';
 import API_BASE from '../config/api';
@@ -295,6 +341,35 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         } catch (e) { alert('Connection Error to Generate OTP'); }
     };
 
+    const handleRestartOtp = async () => {
+        if (!subject) { alert('Please select a Subject first.'); return; }
+
+        try {
+            const res = await fetch(`${API_BASE}/faculty/restart-otp`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    courseId: subject,
+                    year: year,
+                    department: dept,
+                    section: section,
+                    facultyId: faculty.id || faculty.facultyId || 'FAC001'
+                })
+            });
+            const data = await res.json();
+            if (data.success) {
+                setOtp(data.otp);
+                const expiryTime = new Date(data.expiresAt).getTime();
+                setOtpExpiry(expiryTime);
+                setOtpTimer(Math.max(0, Math.ceil((expiryTime - Date.now()) / 1000)));
+                setSessionActive(true);
+                // handleFetch(true); // Silent refresh
+            } else {
+                alert(data.error);
+            }
+        } catch (e) { alert('Connection Error to Restart OTP'); }
+    };
+
     const handleStopSession = async () => {
         if (!window.confirm('Stop the current session? Students will no longer be able to mark attendance.')) return;
 
@@ -319,7 +394,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
             } else {
                 alert(data.error);
             }
-        } catch (e) { alert('Connection Error to Stop Session'); }
+        } catch (e) { alert(e.message || 'Connection Error to Stop Session'); }
     };
 
     const handleManualAttendance = async (rollNo, isChecked) => {
@@ -469,13 +544,13 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     return (
         <div className="faculty-dashboard">
             <header className="fd-header">
-                <div>
-                    <h1 style={{ color: 'white', fontSize: 24, margin: 0 }}>Faculty Dashboard</h1>
-                    <p style={{ color: '#94a3b8', margin: 0 }}>Welcome, {faculty.name}</p>
+                <div className="fd-title-area">
+                    <h1>Faculty Dashboard</h1>
+                    <p>Welcome, {faculty.name}</p>
                 </div>
                 <div style={{ display: 'flex', gap: 10 }}>
-                    <button
-                        onClick={handleStopSession}
+                    {/* <button 
+                        onClick={handleStopSession} 
                         style={{
                             padding: '10px 20px',
                             background: '#ef4444',
@@ -488,108 +563,139 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                         }}
                     >
                         Stop Session
-                    </button>
+                    </button> */}
                     <button onClick={onLogout} className="logout-btn">Logout</button>
                 </div>
             </header>
 
-            {/* OTP Display (Luxury Card) */}
-            {sessionActive && (
-                <div className="otp-container-outer">
-                    <div className="otp-luxury-card">
-                        <div className="otp-card-inner">
+            <div className="dashboard-layout">
+                <div className="fd-controls">
+                    <div className="control-group">
+                        <label>Period</label>
+                        <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} />
+                    </div>
+                    <div className="control-group">
+                        <label>Year</label>
+                        <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. II" />
+                    </div>
+                    <div className="control-group">
+                        <label>Dept</label>
+                        <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. CSE" />
+                    </div>
+                    <div className="control-group">
+                        <label>Section</label>
+                        <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. E" />
+                    </div>
+                    <div className="control-group">
+                        <label>Subject</label>
+                        <div className="subject-select">
+                            <select value={subject} onChange={e => setSubject(e.target.value)}>
+                                <option value="">-- Select Subject --</option>
+                                {courses.map(c => (
+                                    <option key={c.course_id} value={c.course_id}>{c.course_name} ({c.course_id})</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+                    <button onClick={handleFetch} className="fetch-btn small-btn" disabled={loading}>
+                        {loading ? 'Fetching...' : 'Get Class List'}
+                    </button>
+                    <button onClick={() => handleDownload('overall')} className="fetch-btn small-btn">
+                        Download Overall Report
+                    </button>
+                    <button onClick={() => handleDownload('hourly')} className="fetch-btn small-btn" disabled={!subject} title={!subject ? "Select a Subject first" : ""}>
+                        Download Hourly Report
+                    </button>
+                </div>
+
+                <div className="otp-section-container">
+                    {/* OTP Section */}
+                    {!sessionActive ? (
+                        <button
+                            onClick={handleGenerateOtp}
+                            className="fetch-btn small-btn"
+                            style={{
+                                background: subject ? 'linear-gradient(135deg, #909a93, #a5aba8)' : '#334155',
+                                padding: '12px 12px',
+                                borderRadius: '20px',
+                                fontSize: '14px',
+                                boxShadow: subject ? '0 10px 25px -5px rgba(126, 103, 115, 0.4)' : 'none',
+                                width: '100%'
+                            }}
+                            disabled={!subject}
+                        >
+                            {subject ? 'Generate Attendance OTP' : 'Enter details to Start Session'}
+                        </button>
+                    ) : (
+                        <div className="otp-card">
                             {otpTimer > 0 ? (
                                 <>
-                                    <div className="otp-status-badge">
-                                        <span className="pulse-dot"></span>
-                                        LIVE SESSION ACTIVE
+                                    <div className="otp-label">
+                                        Session Code ({otpTimer}s)
                                     </div>
-                                    <div className="otp-code-display">
-                                        {otp.split('').map((char, i) => (
-                                            <span key={i} className="otp-digit">{char}</span>
-                                        ))}
+                                    <div className="otp-card-code">
+                                        {otp}
                                     </div>
-                                    <div className="otp-timer-section">
-                                        <div className="timer-info">
-                                            <span>EXPIRES IN</span>
-                                            <span className="timer-seconds">{otpTimer}s</span>
-                                        </div>
-                                        <div className="progress-track">
-                                            <div
-                                                className="progress-fill"
-                                                style={{ width: `${(otpTimer / 120) * 100}%` }}
-                                            />
-                                        </div>
+                                    <div style={{ height: 6, background: '#1e293b', borderRadius: 10, marginTop: 10, overflow: 'hidden' }}>
+                                        <div style={{
+                                            height: '100%',
+                                            background: 'linear-gradient(to right, #ec4899, #8b5cf6)',
+                                            width: `${(otpTimer / 10) * 100}%`,
+                                            transition: 'width 1s linear'
+                                        }} />
                                     </div>
                                 </>
                             ) : (
-                                <div className="otp-expired-state">
-                                    <div className="expired-icon">⚠️</div>
-                                    <h3>SESSION CONTINUING</h3>
-                                    <p>OTP has expired, but the session remains active for manual attendance marking.</p>
-                                    <div className="manual-mode-badge">MANUAL MODE ENABLED</div>
-                                </div>
+                                <>
+                                    <div style={{ color: '#f59e0b', fontSize: 13, letterSpacing: 2, textTransform: 'uppercase', fontWeight: 700 }}>
+                                        ⚠️ OTP EXPIRED
+                                    </div>
+                                    <div style={{ color: '#94a3b8', fontSize: 14, textAlign: 'center' }}>
+                                        Mark attendance manually using checkboxes below.
+                                    </div>
+                                    <div style={{ color: '#22c55e', fontSize: 16, fontWeight: 600 }}>
+                                        Session Active
+                                    </div>
+                                    <button
+                                        onClick={handleRestartOtp}
+                                        className="fetch-btn small-btn"
+                                        style={{
+                                            width: '100%',
+                                            padding: '12px 16px',
+                                            background: 'linear-gradient(135deg, #3b82f6, #2563eb)',
+                                            color: '#fff',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            cursor: 'pointer',
+                                            fontWeight: 700,
+                                            fontSize: 14,
+                                            boxShadow: '0 4px 12px rgba(37, 99, 235, 0.3)',
+                                            textTransform: 'uppercase',
+                                            letterSpacing: '1px'
+                                        }}
+                                    >
+                                        Restart OTP
+                                    </button>
+                                    <button
+                                        onClick={handleStopSession}
+                                        style={{
+                                            width: '100%',
+                                            padding: '10px 16px',
+                                            background: '#ef4444',
+                                            color: '#fff',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            cursor: 'pointer',
+                                            fontWeight: 600,
+                                            fontSize: 14
+                                        }}
+                                    >
+                                        Stop Session
+                                    </button>
+                                </>
                             )}
                         </div>
-                    </div>
-                </div>
-            )}
-
-            <div className="fd-controls">
-                <div className="controls-upper">
-                    <div className="filters-grid">
-                        <div className="control-group">
-                            <label>PERIOD</label>
-                            <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} placeholder="1" />
-                        </div>
-                        <div className="control-group">
-                            <label>YEAR</label>
-                            <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="II" />
-                        </div>
-                        <div className="control-group">
-                            <label>DEPT</label>
-                            <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="CSE" />
-                        </div>
-                        <div className="control-group">
-                            <label>SECTION</label>
-                            <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="E" />
-                        </div>
-                    </div>
-
-                    <div className="control-group subject-group">
-                        <label>SUBJECT (REQUIRED FOR OTP)</label>
-                        <select value={subject} onChange={e => setSubject(e.target.value)}>
-                            <option value="">-- Select Subject --</option>
-                            {courses.map(c => (
-                                <option key={c.course_id} value={c.course_id}>{c.course_name} ({c.course_id})</option>
-                            ))}
-                        </select>
-                    </div>
-                </div>
-
-                <div className="actions-toolbar">
-                    <button onClick={handleFetch} className="fetch-btn action-item" disabled={loading}>
-                        {loading ? 'Fetching...' : 'Get Class List'}
-                    </button>
-                    {!sessionActive && (
-                        <button
-                            onClick={handleGenerateOtp}
-                            className="otp-gen-btn action-item"
-                            disabled={!subject}
-                        >
-                            {subject ? 'Generate Attendance' : 'Start Session'}
-                        </button>
                     )}
-                    <button onClick={() => handleDownload('overall')} className="report-mini-btn btn-overall action-item">
-                        Overall Report
-                    </button>
-                    <button
-                        onClick={() => handleDownload('hourly')}
-                        className="report-mini-btn btn-hourly action-item"
-                        disabled={!subject}
-                    >
-                        Hourly Report
-                    </button>
                 </div>
             </div>
 

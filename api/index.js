@@ -478,7 +478,10 @@ export default async (req, res) => {
                     }
 
                     // Construct targeted class name for strict filtering (e.g. "II CSE")
-                    const targetClass = `${student.year} ${student.department}`.trim();
+                    const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
+                    const yearStr = (student.year || '').toString().trim();
+                    const normalizedYear = romanMap[yearStr] || yearStr;
+                    const targetClass = `${normalizedYear} ${student.department}`.trim();
 
                     // Compute attendance directly from attendance_records, filtered by timetable courses
                     const { rows: courses } = await pool.query(`
@@ -491,6 +494,7 @@ export default async (req, res) => {
                                  WHERE UPPER(sess.course_id) = UPPER(se.course_id)
                                    AND UPPER(sess.class_name) = UPPER($3)
                                    AND UPPER(sess.section) = UPPER($1)
+                                   AND sess.status != 'cancelled'
                                 ), 0
                             ) as total_sessions,
                             COALESCE(
@@ -512,12 +516,17 @@ export default async (req, res) => {
                         const total = Number(c.total_sessions) || 0;
                         const attended = Number(c.attended_sessions) || 0;
                         const pct = total > 0 ? ((attended / total) * 100).toFixed(2) : 0;
-                        return { ...c, attendance_percentage: Number(pct) };
+                        return {
+                            ...c,
+                            total_sessions: total,
+                            attended_sessions: attended,
+                            attendance_percentage: Number(pct)
+                        };
                     });
 
-                    const totalSessions = coursesData.reduce((sum, c) => sum + c.total_sessions, 0);
-                    const attendedSessions = coursesData.reduce((sum, c) => sum + c.attended_sessions, 0);
-                    const overallAttendance = totalSessions > 0 ? ((attendedSessions / totalSessions) * 100).toFixed(2) : 0;
+                    const totalSessionsNum = coursesData.reduce((sum, c) => sum + c.total_sessions, 0);
+                    const attendedSessionsNum = coursesData.reduce((sum, c) => sum + c.attended_sessions, 0);
+                    const overallAttendance = totalSessionsNum > 0 ? ((attendedSessionsNum / totalSessionsNum) * 100).toFixed(2) : 0;
 
                     return sendJSON({
                         success: true,
@@ -551,7 +560,7 @@ export default async (req, res) => {
         // ============================================================================
         // FACULTY LOGIN - INLINE HANDLER
         // ============================================================================
-        if (path === '/faculty-login' && req.method === 'POST') {
+        if (path === '/faculty/login' && req.method === 'POST') {
             const { name } = req.body;
             if (!name || !name.trim()) {
                 return sendJSON({ success: false, error: 'Faculty Name required' }, 400);
@@ -714,34 +723,30 @@ export default async (req, res) => {
                     console.error('[OTP] Enrollment failed:', enrollErr.message);
                 }
 
-                // Sync session counts
+                // Add tracking column if it doesn't exist (idempotency)
                 try {
-                    const { rows: maxRows } = await pool.query(
-                        `SELECT MAX(se.total_sessions) as maxv
-                         FROM student_enrollment se
-                         JOIN students s ON se.student_id = s.student_id
-                         WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($2)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($5)))
-                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
-                        [courseId, normalizedYear, department, section, yearStr]
-                    );
+                    await pool.query(`ALTER TABLE student_enrollment ADD COLUMN IF NOT EXISTS last_session_incremented INTEGER DEFAULT NULL`);
+                } catch (alterErr) { /* column may already exist */ }
 
-                    const currentMax = maxRows[0]?.maxv || 0;
-                    const newTotal = currentMax + 1;
+                const newSessionId = insertRes.rows[0]?.session_id;
 
-                    await pool.query(
+                // Increment total_sessions ONLY if this session_id is new (not already counted)
+                try {
+                    const { rowCount } = await pool.query(
                         `UPDATE student_enrollment se
-                         SET total_sessions = $1,
-                             attendance_percentage = (attended_sessions::numeric / NULLIF($1, 0)) * 100
+                         SET total_sessions = total_sessions + 1,
+                             attendance_percentage = (attended_sessions::numeric / NULLIF(total_sessions + 1, 0)) * 100,
+                             last_session_incremented = $6
                          FROM students s
                          WHERE se.student_id = s.student_id
-                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($2))
-                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($3)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($6)))
-                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($4))
-                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($5))`,
-                        [newTotal, courseId, normalizedYear, department, section, yearStr]
+                           AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+                           AND (TRIM(UPPER(s.year)) = TRIM(UPPER($2)) OR TRIM(UPPER(s.year)) = TRIM(UPPER($5)))
+                           AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
+                           AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
+                           AND (se.last_session_incremented IS NULL OR se.last_session_incremented != $6)`,
+                        [courseId, normalizedYear, department, section, yearStr, newSessionId]
                     );
+                    console.log(`[OTP] Incremented total_sessions by 1 for session ${newSessionId} (${rowCount} rows updated)`);
                 } catch (syncErr) {
                     console.error('[OTP] Sync failed:', syncErr.message);
                 }
@@ -781,6 +786,54 @@ export default async (req, res) => {
                 return sendJSON({ success: true, message: 'Session stopped successfully' });
             } catch (e) {
                 console.error('[FACULTY STOP] Error:', e.message);
+                return sendJSON({ success: false, error: e.message }, 500);
+            }
+        }
+
+        // ============================================================================
+        // FACULTY RESTART OTP - INLINE HANDLER
+        // ============================================================================
+        if (path === '/faculty/restart-otp' && req.method === 'POST') {
+            try {
+                const { facultyId, year, department, section } = req.body;
+                const courseId = req.body.courseId ? req.body.courseId.trim().toUpperCase() : null;
+
+                if (!courseId || !year || !section) {
+                    return sendJSON({ success: false, error: 'courseId, year, and section are required' }, 400);
+                }
+
+                const otp = Math.floor(100000 + Math.random() * 900000).toString();
+                const strictDuration = 10;
+                const expiresAt = new Date(Date.now() + strictDuration * 1000);
+                const className = `${year} ${department}`.trim();
+
+                // Update the LATEST session for this class/course that was active recently
+                const { rows: updatedSession } = await pool.query(
+                    `UPDATE sessions 
+                     SET otp = $1, expires_at = $2, status = 'active'
+                     WHERE session_id = (
+                        SELECT session_id FROM sessions 
+                        WHERE UPPER(course_id) = UPPER($3) 
+                        AND UPPER(class_name) = UPPER($4)
+                        AND UPPER(section) = UPPER($5)
+                        ORDER BY created_at DESC LIMIT 1
+                     )
+                     RETURNING *`,
+                    [otp, expiresAt, courseId, className, section]
+                );
+
+                if (updatedSession.length === 0) {
+                    await pool.query(
+                        'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6)',
+                        [facultyId || 'FAC001', courseId, className, section, otp, expiresAt]
+                    );
+                }
+
+                console.log(`[RESTART] Restarted OTP for ${className} - ${section}`);
+                return sendJSON({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
+
+            } catch (e) {
+                console.error('[FACULTY RESTART] Error:', e.message);
                 return sendJSON({ success: false, error: e.message }, 500);
             }
         }
@@ -1056,21 +1109,9 @@ export default async (req, res) => {
                     ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
                     : section.toUpperCase();
 
-                // Auto-enroll and sync if courseId present
+                // Auto-enroll any students not yet enrolled (no total_sessions change)
                 if (courseId) {
                     try {
-                        const { rows: courseCheck } = await pool.query(
-                            'SELECT course_id FROM courses WHERE course_id = $1',
-                            [courseId]
-                        );
-
-                        if (courseCheck.length === 0) {
-                            await pool.query(
-                                'INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, $3, 3, true)',
-                                [courseId, courseId, dept]
-                            );
-                        }
-
                         await pool.query(
                             `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
                              SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
@@ -1081,36 +1122,8 @@ export default async (req, res) => {
                              ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
                             [courseId, yearStr, dept, sectionStr]
                         );
-
-                        const { rows: maxRows } = await pool.query(
-                            `SELECT MAX(se.total_sessions) as maxval
-                             FROM student_enrollment se
-                             JOIN students s ON se.student_id = s.student_id
-                             WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                               AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
-                               AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-                               AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
-                            [courseId, yearStr, dept, sectionStr]
-                        );
-
-                        const currentMax = maxRows[0]?.maxval || 0;
-                        if (currentMax > 0) {
-                            await pool.query(
-                                `UPDATE student_enrollment se
-                                 SET total_sessions = $1,
-                                     attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
-                                 FROM students s
-                                 WHERE se.student_id = s.student_id
-                                   AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3))
-                                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($4))
-                                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($5))
-                                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))
-                                   AND se.total_sessions < $7`,
-                                [currentMax, currentMax, courseId, yearStr, dept, sectionStr, currentMax]
-                            );
-                        }
-                    } catch (syncErr) {
-                        console.log('[SYNC] Silent repair failed:', syncErr.message);
+                    } catch (enrollErr) {
+                        console.log('[CLASS-DATA] Auto-enroll error (non-fatal):', enrollErr.message);
                     }
                 }
 
@@ -1205,7 +1218,8 @@ export default async (req, res) => {
         // ============================================================================
         if (path.startsWith('/faculty/')) {
             try {
-                const { default: facultyHandler } = await import('../lib_routers/faculty-router.js');
+                const facultyModule = await import('../lib_routers/faculty-router.js');
+                const facultyHandler = facultyModule.default || facultyModule;
                 return facultyHandler(req, res);
             } catch (e) {
                 console.error('[FACULTY] Router error:', e.message);
@@ -1226,7 +1240,7 @@ export default async (req, res) => {
                 // Ensure sessionId is an integer
                 const sessionIdInt = parseInt(sessionId, 10);
                 const studentIdStr = String(studentId).trim();
-                
+
                 console.log(`[ATTENDANCE-MARK] Request: Student=${studentIdStr}, Session=${sessionIdInt}, OTP=${otp}`);
 
                 // 1. Validate Session
@@ -1258,6 +1272,16 @@ export default async (req, res) => {
 
                 // 4. Record Attendance
                 try {
+                    // Check if already marked first to prevent double-incrementing
+                    const { rows: existing } = await pool.query(
+                        "SELECT 1 FROM attendance_records WHERE student_id = $1::TEXT AND session_id = $2::INTEGER",
+                        [studentIdStr, sessionIdInt]
+                    );
+
+                    if (existing.length > 0) {
+                        return sendJSON({ success: true, message: 'Already marked present' });
+                    }
+
                     await pool.query(
                         "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1::TEXT, $2::INTEGER, $3::TEXT, 'present') ON CONFLICT (student_id, session_id) DO NOTHING",
                         [studentIdStr, sessionIdInt, session.course_id]
@@ -1272,7 +1296,7 @@ export default async (req, res) => {
                     }
 
                     // 6. Update Enrollment Stats
-                    // Ensure enrollment exists - use separate param for WHERE clause to avoid type inference issues
+                    // Ensure enrollment exists
                     await pool.query(
                         `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
                          SELECT $1::TEXT, $2::TEXT, 1, 0, 0, NOW(), $3::INTEGER, '2025-2026'
@@ -1285,7 +1309,7 @@ export default async (req, res) => {
                     await pool.query(
                         `UPDATE student_enrollment 
                          SET attended_sessions = attended_sessions + 1,
-                             attendance_percentage = (attended_sessions + 1)::numeric / NULLIF(total_sessions, 0) * 100
+                             attendance_percentage = ((attended_sessions + 1)::numeric / NULLIF(total_sessions, 0)) * 100
                          WHERE student_id = $1::TEXT AND TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))`,
                         [studentIdStr, session.course_id]
                     );
@@ -1318,7 +1342,7 @@ export default async (req, res) => {
                 // First try to find session by OTP
                 if (otp) {
                     const sessionRes = await pool.query(
-                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'", 
+                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'",
                         [otp]
                     );
                     if (sessionRes.rows.length > 0) {
@@ -1407,8 +1431,13 @@ export default async (req, res) => {
 
         if (path.startsWith('/faculty/')) {
             try {
-                const { default: facultyHandler } = await import('../lib_routers/faculty-router.js');
-                return facultyHandler(req, res);
+                const facultyModule = await import('../lib_routers/faculty-router.js');
+                const facultyHandler = facultyModule.default || facultyModule.handler || facultyModule.facultyHandler || facultyModule;
+
+                if (typeof facultyHandler === 'function') {
+                    return facultyHandler(req, res);
+                }
+                throw new Error('Faculty router handler is not a function (Found: ' + typeof facultyHandler + ')');
             } catch (e) {
                 console.error('[FACULTY] Router error:', e.message);
                 return sendJSON({ success: false, error: 'Faculty router error: ' + e.message }, 500);

@@ -447,7 +447,7 @@ app.post('/api/check-in', async (req, res) => {
         const logId = result[0].log_id;
         console.log(`[CHECK-IN] ✓ Success! Log ID: ${logId}, Status: ${status}`);
 
-        // Update student_enrollment stats (increment attended_sessions)
+        // Update student_enrollment stats (increment attended_sessions by exactly 1)
         try {
             // Get course_id for this session
             const { rows: sessionRows } = await pool.query(
@@ -456,15 +456,18 @@ app.post('/api/check-in', async (req, res) => {
             );
 
             if (sessionRows.length > 0) {
-                const cId = sessionRows[0].course_id;
-                await pool.query(
+                const cId = String(sessionRows[0].course_id).toUpperCase();
+
+                // CRITICAL: We already checked for existing logs at Line 419
+                // So this is a new attendence, increment exactly once.
+                const { rowCount } = await pool.query(
                     `UPDATE student_enrollment 
-                         SET attended_sessions = attended_sessions + 1,
-                             attendance_percentage = (attended_sessions / NULLIF(total_sessions, 0)) * 100
-                         WHERE student_id = $1 AND course_id = $2`,
+                     SET attended_sessions = attended_sessions + 1,
+                         attendance_percentage = ((attended_sessions + 1)::numeric / NULLIF(total_sessions, 0)) * 100
+                     WHERE student_id = $1 AND UPPER(course_id) = $2`,
                     [studentId, cId]
                 );
-                console.log(`[CHECK-IN] ✓ Stats updated for ${studentId} in course ${cId}`);
+                console.log(`[CHECK-IN] ✓ Stats updated for ${studentId} (Rows: ${rowCount})`);
             }
         } catch (statsErr) {
             console.warn(`[CHECK-IN] Could not update enrollment stats: ${statsErr.message}`);
@@ -1802,116 +1805,206 @@ let activeStudents = {};
  * Generate temporary OTP for a class session
  */
 app.post('/api/faculty/generate-otp', async (req, res) => {
-    let { courseId, year, department, section } = req.body;
+    let { courseId, year, department, section, facultyId } = req.body;
     if (!courseId || !year || !department || !section)
         return res.status(400).json({ success: false, error: 'Full Class details required' });
 
     // Normalize inputs
-    year = year.toString().toUpperCase();
-    department = department.toString().toUpperCase();
-    section = section.toString().toUpperCase();
+    const yearStr = year.toString().toUpperCase().trim();
+    const deptStr = department.toString().toUpperCase().trim();
+    const secStr = section.toString().toUpperCase().trim();
+    const fid = facultyId || 'FAC001';
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const strictDuration = 10;
-    const expiry = Date.now() + (strictDuration * 1000);
+    const expiresAt = new Date(Date.now() + strictDuration * 1000);
 
-    // Try to create a DB session, but don't let it block OTP generation
-    let sessionId = Date.now(); // Fallback session ID
     try {
-        const { rows: result } = await pool.query(
-            `INSERT INTO class_sessions(course_id, faculty_id, session_date, start_time, otp, status, beacon_id)
-             VALUES($1, 'FAC_UNKNOWN', CURRENT_DATE, CURRENT_TIME, $2, 'active', 'N/A') RETURNING session_id`,
-            [courseId, otp]
+        // 1. Ensure tables exist
+        await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
+            session_id SERIAL PRIMARY KEY, faculty_id VARCHAR(20),
+            course_id VARCHAR(20), class_name VARCHAR(50), section VARCHAR(10),
+            otp VARCHAR(10), status VARCHAR(20) DEFAULT 'active',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP
+        )`);
+
+        // 2. Insert into sessions (primary for modern student lookup)
+        const className = `${yearStr} ${deptStr}`.trim();
+        const { rows: sessRows } = await pool.query(
+            'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING session_id',
+            [fid, courseId, className, secStr, otp, expiresAt]
         );
-        sessionId = result[0].session_id;
-    } catch (dbErr) {
-        // DB insert failed - try simpler INSERT without beacon_id
-        try {
-            const { rows: result } = await pool.query(
-                `INSERT INTO class_sessions(course_id, faculty_id, session_date, start_time, otp, status)
-                 VALUES($1, 'FAC_UNKNOWN', CURRENT_DATE, CURRENT_TIME, $2, 'active') RETURNING session_id`,
-                [courseId, otp]
-            );
-            sessionId = result[0].session_id;
-        } catch (dbErr2) {
-            // All DB attempts failed - use in-memory fallback
-            console.log('[OTP] DB session creation failed, using in-memory fallback. Error:', dbErr2.message);
-        }
-    }
+        const sessionId = sessRows[0].session_id;
 
-    // Store details in memory (this ALWAYS works)
-    activeOtps[courseId] = { otp, expiry, year, department, section, sessionId };
+        // 3. Insert into class_sessions (legacy compatibility)
+        await pool.query(
+            `INSERT INTO class_sessions(course_id, faculty_id, session_date, start_time, otp, status)
+             VALUES($1, $2, CURRENT_DATE, CURRENT_TIME, $3, 'active')`,
+            [courseId, fid, otp]
+        );
 
-    // Robust Session DB flow
-    try {
-        // A. Ensure Course exists in DB (to satisfy Foreign Key constraints)
-        const { rows: courseRows } = await pool.query('SELECT course_id FROM courses WHERE course_id = $1', [courseId]);
+        // 4. Update in-memory storage
+        activeOtps[courseId] = { otp, expiry: expiresAt.getTime(), year: yearStr, department: deptStr, section: secStr, sessionId };
+
+        // 5. Robust Session DB flow
+        // A. Ensure Course exists
+        const { rows: courseRows } = await pool.query('SELECT course_id FROM courses WHERE UPPER(course_id) = UPPER($1)', [courseId]);
         if (courseRows.length === 0) {
             console.log(`[OTP] Auto-creating missing course: ${courseId}`);
             await pool.query(
-                "INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, 'General', 3, true)",
-                [courseId, courseId] // Use ID as name as fallback
+                "INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, $3, 3, true)",
+                [courseId, courseId, deptStr]
             );
         }
 
         // B. Enforce enrollment for all students in this class
-        const { rowCount } = await pool.query(
-            `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                 SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
-                 FROM students
-                 WHERE TRIM(UPPER(year)) = TRIM(UPPER($2)) 
-                   AND TRIM(UPPER(department)) = TRIM(UPPER($3)) 
-                   AND TRIM(UPPER(section)) = TRIM(UPPER($4))
-                 ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
-            [courseId, year, department, section]
-        );
-        console.log(`[OTP] Auto-enrolled ${rowCount} students for ${courseId}`);
-
-        // C. Find current max sessions
-        const { rows: maxRows } = await pool.query(
-            `SELECT MAX(se.total_sessions) as maxV
-                 FROM student_enrollment se
-                 JOIN students s ON se.student_id = s.student_id
-                 WHERE TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
-                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))`,
-            [courseId, year, department, section]
-        );
-
-        const currentMax = maxRows[0].maxv || 0; // maxV becomes maxv in pg
-        const newTotal = currentMax + 1;
-
-        // D. Synchronize all students to the new count
         await pool.query(
-            `UPDATE student_enrollment se
-                 SET total_sessions = $1,
-                     attendance_percentage = (attended_sessions::numeric / NULLIF($2, 0)) * 100
-                 FROM students s
-                 WHERE se.student_id = s.student_id
-                   AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($3))
-                   AND TRIM(UPPER(s.year)) = TRIM(UPPER($4))
-                   AND TRIM(UPPER(s.department)) = TRIM(UPPER($5))
-                   AND TRIM(UPPER(s.section)) = TRIM(UPPER($6))`,
-            [newTotal, newTotal, courseId, year, department, section]
+            `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
+             SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
+             FROM students
+             WHERE TRIM(UPPER(year)) = TRIM(UPPER($2)) 
+               AND TRIM(UPPER(department)) = TRIM(UPPER($3)) 
+               AND TRIM(UPPER(section)) = TRIM(UPPER($4))
+             ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
+            [courseId, yearStr, deptStr, secStr]
         );
 
-        console.log(`[OTP] Successfully incremented sessions to ${newTotal} for ${courseId} / ${year}-${section}`);
+        // C. Add tracking column if not exists (idempotency guard)
+        try {
+            await pool.query(`ALTER TABLE student_enrollment ADD COLUMN IF NOT EXISTS last_session_incremented INTEGER DEFAULT NULL`);
+        } catch (_) { /* column may already exist */ }
 
-    } catch (outerErr) {
-        console.error('[OTP] Could not sync stats:', outerErr.message);
+        // C. INCREMENT total_sessions ONLY if this session_id is new (idempotent)
+        const { rowCount: syncCount } = await pool.query(
+            `UPDATE student_enrollment se
+             SET total_sessions = total_sessions + 1,
+                 attendance_percentage = (attended_sessions::numeric / NULLIF(total_sessions + 1, 0)) * 100,
+                 last_session_incremented = $5
+             FROM students s
+             WHERE se.student_id = s.student_id
+               AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
+               AND TRIM(UPPER(s.year)) = TRIM(UPPER($2))
+               AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
+               AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
+               AND (se.last_session_incremented IS NULL OR se.last_session_incremented != $5)`,
+            [courseId, yearStr, deptStr, secStr, sessionId]
+        );
+        console.log(`[OTP] Incremented total_sessions for session ${sessionId} (${syncCount} rows updated)`);
+
+        console.log(`[OTP] Generated ${otp} for ${courseId} (Session: ${sessionId})`);
+        return res.json({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
+
+    } catch (err) {
+        console.error('[OTP] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
     }
-
-    // Auto-clear
-    setTimeout(() => {
-        if (activeOtps[courseId] && activeOtps[courseId].otp === otp) {
-            delete activeOtps[courseId];
-        }
-    }, (strictDuration + 5) * 1000);
-
-    console.log(`[OTP] Generated ${otp} for ${courseId}(Session: ${sessionId})`);
-    return res.json({ success: true, otp, duration: strictDuration, expiresAt: new Date(expiry).toISOString() });
 });
+
+/**
+ * POST /api/faculty/restart-otp
+ * Restarts OTP for an already active or recently ended session
+ */
+app.post('/api/faculty/restart-otp', async (req, res) => {
+    let { courseId, year, department, section, facultyId } = req.body;
+    if (!courseId || !year || !department || !section)
+        return res.status(400).json({ success: false, error: 'Full Class details required' });
+
+    const yearStr = year.toString().toUpperCase().trim();
+    const deptStr = department.toString().toUpperCase().trim();
+    const secStr = section.toString().toUpperCase().trim();
+    const className = `${yearStr} ${deptStr}`.trim();
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const strictDuration = 10;
+    const expiresAt = new Date(Date.now() + strictDuration * 1000);
+
+    try {
+        // Update the LATEST session for this class/course
+        const { rows: updatedSession } = await pool.query(
+            `UPDATE sessions 
+             SET otp = $1, expires_at = $2, status = 'active'
+             WHERE session_id = (
+                SELECT session_id FROM sessions 
+                WHERE UPPER(course_id) = UPPER($3) 
+                AND UPPER(class_name) = UPPER($4)
+                AND UPPER(section) = UPPER($5)
+                ORDER BY created_at DESC LIMIT 1
+             )
+             RETURNING session_id`,
+            [otp, expiresAt, courseId, className, secStr]
+        );
+
+        let sessionId;
+        if (updatedSession.length > 0) {
+            sessionId = updatedSession[0].session_id;
+            // Also update class_sessions for compatibility
+            await pool.query(
+                `UPDATE class_sessions SET otp = $1, status = 'active' WHERE course_id = $2 AND session_date = CURRENT_DATE`,
+                [otp, courseId]
+            );
+        } else {
+            // Fallback: Create new if none found
+            const { rows: newSess } = await pool.query(
+                'INSERT INTO sessions (faculty_id, course_id, class_name, section, otp, expires_at) VALUES ($1, $2, $3, $4, $5, $6) RETURNING session_id',
+                [facultyId || 'FAC001', courseId, className, secStr, otp, expiresAt]
+            );
+            sessionId = newSess[0].session_id;
+        }
+
+        // Update in-memory
+        activeOtps[courseId] = { otp, expiry: expiresAt.getTime(), year: yearStr, department: deptStr, section: secStr, sessionId };
+
+        console.log(`[RESTART] Restarted OTP ${otp} for ${courseId}`);
+        return res.json({ success: true, otp, duration: strictDuration, expiresAt: expiresAt.toISOString() });
+    } catch (err) {
+        console.error('[RESTART] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+/**
+ * POST /api/faculty/stop-session
+ * Ends a session manually
+ */
+app.post('/api/faculty/stop-session', async (req, res) => {
+    const { courseId, year, department, section } = req.body;
+    if (!courseId || !year || !section)
+        return res.status(400).json({ success: false, error: 'Course, Year, and Section required' });
+
+    const yearStr = year.toString().toUpperCase().trim();
+    const deptStr = (department || '').toString().toUpperCase().trim();
+    const secStr = section.toString().toUpperCase().trim();
+    const className = `${yearStr} ${deptStr}`.trim();
+
+    try {
+        // 1. Mark in sessions table
+        await pool.query(
+            `UPDATE sessions SET status = 'expired', expires_at = NOW() 
+             WHERE UPPER(course_id) = UPPER($1) 
+             AND UPPER(class_name) = UPPER($2)
+             AND UPPER(section) = UPPER($3)
+             AND status = 'active'`,
+            [courseId, className, secStr]
+        );
+
+        // 2. Mark in class_sessions table
+        await pool.query(
+            `UPDATE class_sessions SET status = 'expired' 
+             WHERE UPPER(course_id) = UPPER($1) AND status = 'active'`,
+            [courseId]
+        );
+
+        // 3. Clear in-memory
+        if (activeOtps[courseId]) delete activeOtps[courseId];
+
+        console.log(`[STOP] Session ended for ${courseId}`);
+        return res.json({ success: true, message: 'Session stopped successfully' });
+    } catch (err) {
+        console.error('[STOP] Error:', err.message);
+        return res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 
 /**
  * GET /api/attendance/active-session
@@ -2183,35 +2276,58 @@ app.post('/api/attendance/mark', async (req, res) => {
 
     // OTP is valid — mark attendance
     try {
-        // 1. Try to insert into attendance_logs (may fail if table/session doesn't exist)
+        // 0. Ensure tables exist
+        await pool.query(`CREATE TABLE IF NOT EXISTS attendance_records (
+            id SERIAL PRIMARY KEY, student_id VARCHAR(50) NOT NULL,
+            session_id INTEGER NOT NULL, course_id VARCHAR(50),
+            status VARCHAR(20) DEFAULT 'present', marked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(student_id, session_id)
+        )`);
+
+        // 1. Check if already marked (using both table names for compatibility)
+        const { rows: existing } = await pool.query(
+            `SELECT 1 FROM attendance_records WHERE student_id = $1 AND session_id = $2 
+             UNION 
+             SELECT 1 FROM attendance_logs WHERE student_id = $1 AND session_id = $2`,
+            [studentId, sessionOtp.sessionId]
+        );
+
+        if (existing.length > 0) {
+            console.log(`[ATTENDANCE] ${studentId} already marked for session ${sessionOtp.sessionId}`);
+            return res.json({ success: true, message: 'Attendance already marked!' });
+        }
+
+        // 2. Insert into attendance_records (Primary)
+        await pool.query(
+            `INSERT INTO attendance_records (student_id, session_id, course_id, status) 
+             VALUES ($1, $2, $3, 'present') 
+             ON CONFLICT (student_id, session_id) DO NOTHING`,
+            [studentId, sessionOtp.sessionId, courseId]
+        );
+
+        // 3. Insert into attendance_logs (Legacy/Compatibility)
         try {
             await pool.query(
                 `INSERT INTO attendance_logs(session_id, student_id, status, verification_method, checkin_time)
-        VALUES($1, $2, 'present', 'otp_beacon', NOW())
-        ON CONFLICT (session_id, student_id) DO NOTHING`,
+                 VALUES($1, $2, 'present', 'otp_beacon', NOW())
+                 ON CONFLICT (session_id, student_id) DO NOTHING`,
                 [sessionOtp.sessionId, studentId]
             );
-            console.log(`[ATTENDANCE] Logged to DB: ${studentId} -> session ${sessionOtp.sessionId} `);
-        } catch (logErr) {
-            console.log(`[ATTENDANCE] DB log failed(non - critical): ${logErr.message} `);
-        }
+        } catch (e) { /* Ignore log failure */ }
 
-        // 2. Update enrollment stats (only increment attended_sessions, not total_sessions)
-        try {
-            const { rowCount } = await pool.query(
-                `UPDATE student_enrollment 
-                 SET attended_sessions = attended_sessions + 1,
-            attendance_percentage = (attended_sessions::numeric / NULLIF(total_sessions, 0)) * 100
-                 WHERE student_id = $1 AND course_id = $2 `,
-                [studentId, courseId]
-            );
-            console.log(`[ATTENDANCE] Enrollment updated: ${rowCount} rows affected for ${studentId} / ${courseId}`);
-        } catch (enrollErr) {
-            console.log(`[ATTENDANCE] Enrollment update failed: ${enrollErr.message} `);
-        }
+        // 4. Update enrollment stats (increment attended_sessions by 1)
+        // CRITICAL: We only reach here if existing.length === 0
+        const { rowCount } = await pool.query(
+            `UPDATE student_enrollment 
+             SET attended_sessions = attended_sessions + 1,
+                 attendance_percentage = ((attended_sessions + 1)::numeric / NULLIF(total_sessions, 0)) * 100
+             WHERE student_id = $1 AND UPPER(course_id) = UPPER($2)`,
+            [studentId, courseId]
+        );
 
-        console.log(`[ATTENDANCE] ✅ Success: ${studentId} -> ${courseId} (Session: ${sessionOtp.sessionId})`);
+        console.log(`[ATTENDANCE] ✅ Success: ${studentId} -> ${courseId} (Stats: ${rowCount} rows)`);
         return res.json({ success: true, message: 'Attendance Marked!' });
+
     } catch (e) {
         console.error('[ATTENDANCE] Critical error:', e);
         return res.status(500).json({ success: false, error: 'Database Error: ' + e.message });

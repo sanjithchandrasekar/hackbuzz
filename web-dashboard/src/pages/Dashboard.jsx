@@ -8,13 +8,12 @@ const Dashboard = ({ onNavigate }) => {
     const [activeTab, setActiveTab] = useState('student');
 
     return (
+    <div className="home-page">
+        <div className="home-overlay"></div>
         <div className="dashboard">
             {/* Header with Navigation */}
             <header className="dashboard-header">
                 <div className="header-title">
-                    <button className="back-home-btn" onClick={() => onNavigate('home')}>
-                        ← Back to Home
-                    </button>
                     <h1>Admin Console</h1>
                 </div>
                 <div className="header-nav">
@@ -35,10 +34,11 @@ const Dashboard = ({ onNavigate }) => {
 
             {/* Content Area */}
             <main className="dashboard-content">
-                {activeTab === 'student' && <CreateStudent />}
-                {activeTab === 'faculty' && <CreateFaculty />}
+                {activeTab === 'student' && <CreateStudent onNavigate={onNavigate}/>}
+                {activeTab === 'faculty' && <CreateFaculty onNavigate={onNavigate}/>}
             </main>
         </div>
+    </div>
     );
 };
 
