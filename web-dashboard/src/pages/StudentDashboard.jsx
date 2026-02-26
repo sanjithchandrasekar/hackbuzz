@@ -44,9 +44,35 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                         setSchedule(result.timetable);
                     }
 
+                    // Course code to display name mapping
+                    const CODE_TO_NAME = {
+                        'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
+                        'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
+                        'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
+                        'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
+                        'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
+                        // Year III
+                        'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
+                        'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
+                        'CS508': 'PROJ', 'CS509': 'EVS', 'CS510': 'CT Viva Test',
+                        // Year IV
+                        'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
+                    };
+
                     // Normalize course names to match Timetable
                     const getShortName = (name) => {
-                        const n = name ? name.toUpperCase() : '';
+                        let n = name ? name.toUpperCase().trim() : '';
+                        // Force FSD to always use CS304 as course code
+                        if (n === 'FSD' || n === 'CS302') n = 'CS304';
+
+                        // First check direct course code match (e.g., "CS312" → "DMP")
+                        if (CODE_TO_NAME[n]) return CODE_TO_NAME[n];
+
+                        // Check if name contains a course code
+                        for (const [code, displayName] of Object.entries(CODE_TO_NAME)) {
+                            if (n.includes(code)) return displayName;
+                        }
+
                         if (n.includes('LAB')) {
                             if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS LAB';
                             if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD LAB';
@@ -56,15 +82,16 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                             return name;
                         }
 
-                        // Theory Courses
+                        // Theory Courses - ORDER MATTERS! Check specific patterns before general ones
                         if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD';
                         if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS';
                         if (n.includes('ALGO') || n.includes('DESIGN') || n.includes('DAA')) return 'DAA';
                         if (n.includes('OPERATING') || n.includes('OS')) return 'OS';
                         if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF';
                         if (n.includes('SKILL') || n.includes('PST')) return 'PST - I';
-                        if (n.includes('MICRO') || n.includes('MP')) return 'MP';
-                        if (n.includes('DIGITAL') || n.includes('DMP')) return 'DMP';
+                        // DMP MUST come before MP because "DMP" contains "MP"
+                        if (n.includes('DIGITAL') || n.includes('DMP') || n.includes('MINING') || n.includes('WAREHOUSE')) return 'DMP';
+                        if (n.includes('MICRO') || n === 'MP') return 'MP';  // Use exact match for "MP"
                         if (n.includes('SPD')) return 'SPD';
                         if (n.includes('COUNS')) return 'COUNS';
                         if (n.includes('LIB')) return 'LIB';
@@ -75,19 +102,27 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
                     const mappedCourses = result.courses.map(c => ({
                         ...c,
-                        course_name: getShortName(c.course_name)
+                        course_name: getShortName(c.course_name || c.course_id)
                     }));
 
-                    // DO NOT merge duplicates - use data as-is from backend
-                    // Each enrollment record is for a unique course_id
-                    // Merging by name was incorrectly adding up sessions from different course IDs
+                    // Merge courses by normalized course_name to avoid duplicates
+                    // Multiple course_ids can map to the same display name after normalization
                     const courseMap = {};
                     mappedCourses.forEach(c => {
-                        const key = c.course_id; // Use course_id as key, not name
+                        const key = c.course_name.toUpperCase(); // Use normalized name as key
                         if (!courseMap[key]) {
                             courseMap[key] = { ...c };
+                        } else {
+                            // Take the MAXIMUM values (most up-to-date data)
+                            courseMap[key].total_sessions = Math.max(
+                                Number(courseMap[key].total_sessions) || 0,
+                                Number(c.total_sessions) || 0
+                            );
+                            courseMap[key].attended_sessions = Math.max(
+                                Number(courseMap[key].attended_sessions) || 0,
+                                Number(c.attended_sessions) || 0
+                            );
                         }
-                        // Don't add up sessions - just take the first/latest entry
                     });
 
                     // Extract unique courses from student's timetable (class-specific)
@@ -113,13 +148,13 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
                     // Only include subjects that are in the student's timetable (if timetable exists)
                     const allCourses = Object.values(courseMap);
-                    const filteredSubjects = timetableSubjects.length > 0 
-                        ? allCourses.filter(c => 
-                            timetableSubjects.some(subj => 
+                    const filteredSubjects = timetableSubjects.length > 0
+                        ? allCourses.filter(c =>
+                            timetableSubjects.some(subj =>
                                 c.course_name.toUpperCase() === subj.toUpperCase() ||
                                 c.course_id.toUpperCase() === subj.toUpperCase()
                             )
-                          )
+                        )
                         : allCourses;
 
                     // Recalculate percentages
@@ -156,8 +191,8 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
 
         fetchDashboard();
 
-        // Auto-refresh dashboard every 5 seconds (faster updates)
-        const refreshInterval = setInterval(fetchDashboard, 5000);
+        // Auto-refresh dashboard every 3 seconds (faster updates)
+        const refreshInterval = setInterval(fetchDashboard, 3000);
         return () => clearInterval(refreshInterval);
     }, [student.studentId]);
 
@@ -206,7 +241,7 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
             fetch(
                 `${API_BASE}/attendance/active-session?studentId=${student.studentId}&proximity=Dashboard&isOnline=false`,
                 { method: 'GET', keepalive: true }
-            ).catch(() => {});
+            ).catch(() => { });
         };
 
         document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -247,11 +282,12 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
         // Check immediately on mount
         checkActiveSession();
 
-        // Check every 5 seconds for active sessions
-        pollInterval = setInterval(checkActiveSession, 5000);
+        // Check every 3 seconds for active sessions
+        pollInterval = setInterval(checkActiveSession, 3000);
 
         return () => clearInterval(pollInterval);
     }, [student.studentId]);
+
 
     // 2. PREMIUM SKELETON LOADER UI
     if (loading && !data) {
@@ -347,46 +383,63 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                 {/* Course List */}
                 <div className="courses-section">
                     <h3>My Subject Attendance</h3>
+
+                    {error && (
+                        <div className="dashboard-inline-error">
+                            <span className="error-icon">⚠️</span>
+                            <span className="error-msg">{error}</span>
+                            <button className="retry-small" onClick={fetchDashboard}>Retry</button>
+                        </div>
+                    )}
+
                     <div className="courses-grid">
-                        {courses.map(course => (
-                            <div key={course.course_id} className="course-stat-card">
-                                <div className="course-header">
-                                    <h4>{course.course_name}</h4>
-                                </div>
+                        {courses.length > 0 ? (
+                            courses.map(course => (
+                                <div key={course.course_id} className="course-stat-card">
+                                    <div className="course-header">
+                                        <h4>{course.course_name}</h4>
+                                    </div>
 
-                                <div className="attendance-bar-container">
-                                    <div className="bar-label">
-                                        <span>Attendance</span>
-                                        <span className={parseFloat(course.attendance_percentage) < 75 ? 'low' : 'good'}>
-                                            {course.attendance_percentage}%
-                                        </span>
+                                    <div className="attendance-bar-container">
+                                        <div className="bar-label">
+                                            <span>Attendance</span>
+                                            <span className={parseFloat(course.attendance_percentage) < 75 ? 'low' : 'good'}>
+                                                {course.attendance_percentage}%
+                                            </span>
+                                        </div>
+                                        <div className="progress-track">
+                                            <div
+                                                className={`progress-fill ${parseFloat(course.attendance_percentage) < 75 ? 'danger-fill' : 'success-fill'}`}
+                                                style={{ width: `${course.attendance_percentage}%` }}
+                                            ></div>
+                                        </div>
                                     </div>
-                                    <div className="progress-track">
-                                        <div
-                                            className={`progress-fill ${parseFloat(course.attendance_percentage) < 75 ? 'danger-fill' : 'success-fill'}`}
-                                            style={{ width: `${course.attendance_percentage}%` }}
-                                        ></div>
-                                    </div>
-                                </div>
 
-                                <div className="session-stats">
-                                    <div className="stat-box">
-                                        <span className="label">Total</span>
-                                        <span className="value">{course.total_sessions}</span>
-                                    </div>
-                                    <div className="stat-box">
-                                        <span className="label">Attended</span>
-                                        <span className="value">{course.attended_sessions}</span>
-                                    </div>
-                                    <div className="stat-box">
-                                        <span className="label">Missed</span>
-                                        <span className="value missed">{course.total_sessions - course.attended_sessions}</span>
+                                    <div className="session-stats">
+                                        <div className="stat-box">
+                                            <span className="label">Total</span>
+                                            <span className="value">{course.total_sessions}</span>
+                                        </div>
+                                        <div className="stat-box">
+                                            <span className="label">Attended</span>
+                                            <span className="value">{course.attended_sessions}</span>
+                                        </div>
+                                        <div className="stat-box">
+                                            <span className="label">Missed</span>
+                                            <span className="value missed">{course.total_sessions - course.attended_sessions}</span>
+                                        </div>
                                     </div>
                                 </div>
+                            ))
+                        ) : !loading && !error && (
+                            <div className="empty-courses">
+                                <p>No enrolled courses found for your profile.</p>
+                                <p className="hint">If you are a new student, please wait for faculty to start sessions.</p>
                             </div>
-                        ))}
+                        )}
                     </div>
                 </div>
+
 
                 {/* Weekly Timetable View (Fixed Schedule) */}
                 <div className="courses-section">

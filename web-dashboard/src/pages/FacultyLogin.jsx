@@ -56,7 +56,7 @@ const FacultyLogin = ({ onLogin, onBack }) => {
 
         try {
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+            const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout for Vercel cold starts
 
             const res = await fetch(`${API_BASE_URL}/faculty/login`, {
                 method: 'POST',
@@ -109,8 +109,8 @@ const FacultyLogin = ({ onLogin, onBack }) => {
                     setError('Type error: ' + err.message);
                 }
             } else if (err.name === 'AbortError') {
-                console.error('TIMEOUT ERROR: Request timed out after 10 seconds');
-                setError('Timeout error: Server took too long to respond. Please check if the backend server is running.');
+                console.error('TIMEOUT ERROR: Request timed out after 30 seconds');
+                setError('Server is starting up (cold start). Please wait a moment and try again.');
             } else {
                 console.error('UNKNOWN ERROR: Unexpected error occurred');
                 setError('Unexpected error: ' + err.message);

@@ -1,19 +1,17 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import './App.css';
+import API_BASE_URL from './config/api';
 
 // Lazy load components for performance
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const ClassroomDisplay = lazy(() => import('./pages/ClassroomDisplay'));
 const MobileSimulator = lazy(() => import('./pages/MobileSimulator'));
 const MobileCheckin = lazy(() => import('./pages/MobileCheckin'));
-const AdminLogin = lazy(() => import('./pages/AdminLogin'));
-const StudentLogin = lazy(() => import('./pages/StudentLogin'));
 const StudentTimetableSetup = lazy(() => import('./pages/StudentTimetableSetup'));
 const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
 const MarkAttendance = lazy(() => import('./pages/MarkAttendance'));
 const CreateStudent = lazy(() => import('./pages/CreateStudent'));
 const CreateFaculty = lazy(() => import('./pages/CreateFaculty'));
-const FacultyLogin = lazy(() => import('./pages/FacultyLogin'));
 const FacultyDashboard = lazy(() => import('./pages/FacultyDashboard'));
 
 // Premium Loading Component
@@ -42,7 +40,12 @@ function App() {
     const [checkinParams, setCheckinParams] = useState(null);
     const [studentUser, setStudentUser] = useState(null);
     const [facultyUser, setFacultyUser] = useState(null);
-    const [isStudentNew, setIsStudentNew] = useState(false);
+
+    // Login form state
+    const [identifier, setIdentifier] = useState('');
+    const [password, setPassword] = useState('');
+    const [loginLoading, setLoginLoading] = useState(false);
+    const [loginError, setLoginError] = useState('');
 
     // Check URL for checkin route on load
     useEffect(() => {
@@ -50,7 +53,14 @@ function App() {
             const url = new URL(window.location.href);
             const pathname = url.pathname;
 
-            // Check if this is a check-in URL (from QR scan)
+            // 1. Check Path-based routing (for separate Admin URL)
+            if (pathname === '/admin' || pathname === '/admin/') {
+                setIdentifier('admin');
+                setCurrentPage('admin-login');
+                return;
+            }
+
+            // 2. Check if this is a check-in URL (from QR scan)
             if (pathname === '/checkin' || url.searchParams.has('s')) {
                 const sessionId = url.searchParams.get('s');
                 const code = url.searchParams.get('c');
@@ -75,18 +85,91 @@ function App() {
         return () => window.removeEventListener('hashchange', checkRoute);
     }, []);
 
-    const handleAdminClick = () => {
-        if (isAdminLoggedIn) {
-            setCurrentPage('dashboard');
-        } else {
-            setCurrentPage('admin-login');
+    const handleLogin = async (e) => {
+        e.preventDefault();
+        setLoginLoading(true);
+        setLoginError('');
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/auth/unified`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ identifier, password })
+            });
+
+            const data = await response.json();
+
+            if (data.success) {
+                handleLoginSuccess({ role: data.role, data: data.user, isFirstTime: data.isFirstTime });
+                // Reset form
+                setIdentifier('');
+                setPassword('');
+                setLoginError('');
+            } else {
+                setLoginError(data.error || 'Authentication failed. Please check your credentials.');
+            }
+        } catch (err) {
+            setLoginError('Connection error. Please try again later.');
+            console.error('Login error:', err);
+        } finally {
+            setLoginLoading(false);
         }
     };
 
-    const handleLoginSuccess = () => {
-        setIsAdminLoggedIn(true);
-        setCurrentPage('dashboard');
+    const handleLoginSuccess = (loginData) => {
+        const { role, data } = loginData;
+
+        if (role === 'admin') {
+            setIsAdminLoggedIn(true);
+            setCurrentPage('dashboard');
+        } else if (role === 'student') {
+            setStudentUser(data);
+            setCurrentPage('student-dashboard');
+        } else if (role === 'faculty') {
+            setFacultyUser(data);
+            setCurrentPage('faculty-dashboard');
+        }
     };
+
+    const isAdminOnly = currentPage === 'admin-login';
+
+    // Inline login form component
+    const renderLoginForm = () => (
+        <div className="login-glass-card">
+            <div className="login-card-header">
+                <h2>Login to Attendance System</h2>
+            </div>
+
+            <form className="login-form-unified" onSubmit={handleLogin}>
+                <div className="input-box">
+                    <label>{isAdminOnly ? 'Admin Username' : 'User Id'}</label>
+                    <input
+                        type="text"
+                        placeholder={isAdminOnly ? "Enter Username" : "Roll No (Student), Name (Faculty)"}
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        required
+                    />
+                </div>
+
+                <div className="input-box">
+                    <label>Password {identifier.toLowerCase() === 'admin' && <span style={{ color: '#ff4d4d' }}>*</span>}</label>
+                    <input
+                        type="password"
+                        placeholder={identifier.toLowerCase() === 'admin' ? "Enter Admin Password" : "Enter Password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                    />
+                </div>
+
+                {loginError && <div className="error-message-unified">{loginError}</div>}
+
+                <button type="submit" className="login-submit-btn" disabled={loginLoading}>
+                    {loginLoading ? <div className="login-spinner"></div> : 'Sign In'}
+                </button>
+            </form>
+        </div>
+    );
 
     // Wrap all conditional returns in Suspense for code splitting
     const renderContent = () => {
@@ -101,35 +184,17 @@ function App() {
             );
         }
 
-        // Admin Login Page
-        if (currentPage === 'admin-login') {
-            return (
-                <AdminLogin
-                    onLogin={handleLoginSuccess}
-                    onBack={() => setCurrentPage('home')}
-                />
-            );
-        }
-
         // Student Flow
-        if (currentPage === 'student' || currentPage === 'mark-attendance' || currentPage === 'edit-timetable') {
+        if (currentPage === 'student-dashboard' || currentPage === 'mark-attendance') {
             if (!studentUser) {
-                return (
-                    <StudentLogin
-                        onLogin={(data) => {
-                            setStudentUser(data.student);
-                            setIsStudentNew(data.isFirstTime);
-                        }}
-                        onBack={() => setCurrentPage('home')}
-                    />
-                );
+                setCurrentPage('home');
+                return null;
             }
-            // Direct to dashboard (Skip Timetable Setup)
             if (currentPage === 'mark-attendance') {
                 return (
                     <MarkAttendance
                         student={studentUser}
-                        onBack={() => setCurrentPage('student')}
+                        onBack={() => setCurrentPage('student-dashboard')}
                     />
                 );
             }
@@ -146,101 +211,49 @@ function App() {
         }
 
         // Faculty Flow
-        if (currentPage === 'faculty') {
+        if (currentPage === 'faculty-dashboard') {
             if (!facultyUser) {
-                return (
-                    <FacultyLogin
-                        onLogin={(user) => setFacultyUser(user)}
-                        onBack={() => setCurrentPage('home')}
-                    />
-                );
+                setCurrentPage('home');
+                return null;
             }
             return <FacultyDashboard faculty={facultyUser} onLogout={() => { setFacultyUser(null); setCurrentPage('home'); }} />;
         }
 
-        // // Home page
-        // if (currentPage === 'home') {
-        //     return (
-        //         <div className="home-page">
-        //             <div className="home-container">
-        //                 <h1>Attendance System</h1>
-        //                 <p className="subtitle">Select your role to continue</p>
-
-        //                 <div className="role-cards">
-        //                     <div className="role-card" onClick={handleAdminClick}>
-        //                         <div className="role-icon"></div>
-        //                         <h2>Admin</h2>
-        //                         <p>Manage users, view reports, and system settings</p>
-        //                         <button className="role-btn">Enter as Admin</button>
-        //                     </div>
-
-        //                     <div className="role-card" onClick={() => setCurrentPage('student')}>
-        //                         <div className="role-icon"></div>
-        //                         <h2>Student</h2>
-        //                         <p>Check attendance, view history, and stats</p>
-        //                         <button className="role-btn mobile-btn">Enter as Student</button>
-        //                     </div>
-
-        //                     <div className="role-card" onClick={() => setCurrentPage('faculty')}>
-        //                         <div className="role-icon"></div>
-        //                         <h2>Faculty</h2>
-        //                         <p>Start sessions and manage classroom display</p>
-        //                         <button className="role-btn classroom-btn">Enter as Faculty</button>
-        //                     </div>
-        //                 </div>
-        //             </div>
-        //         </div>
-        //     );
-        // }
-
-        // Home Page (Fintech Redesign)
-        if (currentPage === 'home') {
+        // Home Page — Title on left, Login on right
+        if (currentPage === 'home' || currentPage === 'admin-login') {
             return (
                 <div className="home-page">
                     <div className="home-overlay"></div>
 
-                    <div className="home-container">
-                        <div className="home-header">
-                            <h1 class="landing-title">KEC Campus - <span>Attendance Intelligence</span></h1>
+                    <div className="home-split-container">
+                        {/* Left Side — Title & Subtitle */}
+                        <div className="home-left">
+                            <h1 className="landing-title">KEC Campus - <span>Attendance Intelligence</span></h1>
                             <p className="home-subtitle">
-                                Secure. Real-time. Role-based access.
+                                The future of academic attendance management. Secure, automated, and real-time.
                             </p>
+                            {isAdminOnly && (
+                                <button
+                                    className="back-link-btn"
+                                    onClick={() => {
+                                        window.history.pushState({}, '', '/');
+                                        setIdentifier('');
+                                        setPassword('');
+                                        setLoginError('');
+                                        setCurrentPage('home');
+                                    }}
+                                >
+                                    ← Return to Home
+                                </button>
+                            )}
+                            <div className="home-footer">
+                                <p>&copy; 2026 KEC Attendance Intelligence System</p>
+                            </div>
                         </div>
 
-                        <div className="role-cards">
-                            <div
-                                className="role-card admin-card"
-                                onClick={() =>
-                                    isAdminLoggedIn
-                                        ? setCurrentPage('dashboard')
-                                        : setCurrentPage('admin-login')
-                                }
-                            >
-                                <div className="role-accent"></div>
-                                <h2>Admin</h2>
-                                <p>Manage users, reports, and system control</p>
-                                <button className="role-btn">Access Admin</button>
-                            </div>
-
-                            <div
-                                className="role-card student-card featured"
-                                onClick={() => setCurrentPage('student')}
-                            >
-                                <div className="role-accent"></div>
-                                <h2>Student</h2>
-                                <p>View attendance analytics and activity history</p>
-                                <button className="role-btn">Access Student</button>
-                            </div>
-
-                            <div
-                                className="role-card faculty-card"
-                                onClick={() => setCurrentPage('faculty')}
-                            >
-                                <div className="role-accent"></div>
-                                <h2>Faculty</h2>
-                                <p>Launch sessions and manage live classrooms</p>
-                                <button className="role-btn">Access Faculty</button>
-                            </div>
+                        {/* Right Side — Login Form */}
+                        <div className="home-right">
+                            {renderLoginForm()}
                         </div>
                     </div>
                 </div>
@@ -255,7 +268,14 @@ function App() {
                         Back to Home
                     </button>
                 )}
-                {currentPage === 'dashboard' && <Dashboard onNavigate={setCurrentPage} />}
+                {currentPage === 'dashboard' && (
+                    <Dashboard
+                        onNavigate={(page) => {
+                            if (page === 'home') setIsAdminLoggedIn(false);
+                            setCurrentPage(page);
+                        }}
+                    />
+                )}
                 {currentPage === 'create-student' && <CreateStudent onBack={() => setCurrentPage('dashboard')} />}
                 {currentPage === 'create-faculty' && <CreateFaculty onBack={() => setCurrentPage('dashboard')} />}
                 {currentPage === 'classroom' && <ClassroomDisplay />}

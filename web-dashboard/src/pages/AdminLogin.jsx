@@ -1,241 +1,307 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import './AdminLogin.css';
 
-// Using window.faceapi since it's loaded via script tag to avoid build issues
+/* ─────────────────────────────────────────────
+   Admin credentials (must match for login)
+───────────────────────────────────────────── */
+const ADMIN_USERNAME = 'admin';
+const ADMIN_PASSWORD = 'admin';
 
+/* ─────────────────────────────────────────────
+   Wait for face-api.js to be available
+   (loaded as <script async> in index.html)
+───────────────────────────────────────────── */
+function waitForFaceApi(maxMs = 20000) {
+    return new Promise(resolve => {
+        const start = Date.now();
+        const tick = () => {
+            if (window.faceapi) return resolve(window.faceapi);
+            if (Date.now() - start > maxMs) return resolve(null);
+            setTimeout(tick, 300);
+        };
+        tick();
+    });
+}
+
+/* ─────────────────────────────────────────────
+   Component
+───────────────────────────────────────────── */
 const AdminLogin = ({ onLogin, onBack }) => {
     const videoRef = useRef(null);
+
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [step, setStep] = useState('input'); // 'input', 'scanning', 'verified', 'error'
-    const [statusMessage, setStatusMessage] = useState('');
-    const [modelsLoaded, setModelsLoaded] = useState(false);
-    const [referenceDescriptor, setReferenceDescriptor] = useState(null);
+    const [step, setStep] = useState('input');
+    //  'input' | 'init' | 'scanning' | 'verified' | 'error'
 
-    // Audio Context for sound effects
-    const playSound = (type) => {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
+    const [loadMsg, setLoadMsg] = useState('');
+    const [statusMsg, setStatusMsg] = useState('');
+    const [faceReady, setFaceReady] = useState(false);   // models + ref loaded
+    const [fallback, setFallback] = useState(false);   // no face-api → creds only
+    const [refDescriptor, setRefDescriptor] = useState(null);
+    const [cameraActive, setCameraActive] = useState(false);
 
-        const ctx = new AudioContext();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        if (type === 'success') {
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-            osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.1); // D6
-            gain.gain.setValueAtTime(0.1, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.3);
-        } else if (type === 'error') {
-            osc.type = 'sawtooth';
-            osc.frequency.setValueAtTime(150, ctx.currentTime);
-            osc.frequency.linearRampToValueAtTime(100, ctx.currentTime + 0.5);
-            gain.gain.setValueAtTime(0.2, ctx.currentTime);
-            gain.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.5);
-            osc.start();
-            osc.stop(ctx.currentTime + 0.5);
-
-            // Double beep for error
-            setTimeout(() => {
-                const osc2 = ctx.createOscillator();
-                const gain2 = ctx.createGain();
-                osc2.connect(gain2);
-                gain2.connect(ctx.destination);
-                osc2.type = 'sawtooth';
-                osc2.frequency.setValueAtTime(150, ctx.currentTime);
-                osc2.frequency.linearRampToValueAtTime(100, ctx.currentTime + 0.5);
-                gain2.gain.setValueAtTime(0.2, ctx.currentTime);
-                gain2.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.5);
-                osc2.start();
-                osc2.stop(ctx.currentTime + 0.5);
-            }, 600);
-        }
+    /* ── Sound ── */
+    const playSound = type => {
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            const ctx = new Ctx(), osc = ctx.createOscillator(), gain = ctx.createGain();
+            osc.connect(gain); gain.connect(ctx.destination);
+            if (type === 'success') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(587, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1175, ctx.currentTime + 0.12);
+                gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+                osc.start(); osc.stop(ctx.currentTime + 0.35);
+            } else {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, ctx.currentTime);
+                osc.frequency.linearRampToValueAtTime(80, ctx.currentTime + 0.45);
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                gain.gain.linearRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+                osc.start(); osc.stop(ctx.currentTime + 0.45);
+            }
+        } catch (_) { }
     };
 
-    // Load Face API Models
+    /* ── Camera ── */
+    const stopCamera = useCallback(() => {
+        if (videoRef.current?.srcObject) {
+            videoRef.current.srcObject.getTracks().forEach(t => t.stop());
+            videoRef.current.srcObject = null;
+            setCameraActive(false);
+        }
+    }, []);
+
     useEffect(() => {
-        const loadModels = async () => {
-            const faceapi = window.faceapi;
+        navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user' } })
+            .then(stream => {
+                if (videoRef.current) {
+                    videoRef.current.srcObject = stream;
+                    setCameraActive(true);
+                }
+            })
+            .catch(() => setCameraActive(false));
+        return stopCamera;
+    }, [stopCamera]);
+
+    /* ── Load face-api models + reference descriptor ── */
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            setLoadMsg('Waiting for face-api.js…');
+            const faceapi = await waitForFaceApi(20000);
+            if (cancelled) return;
+
             if (!faceapi) {
-                setStatusMessage("System Error: FaceAPI not loaded");
+                setFallback(true);
+                setLoadMsg('');
+                setStatusMsg('⚠ Biometric unavailable — credentials-only mode');
                 return;
             }
 
             try {
-                // Load models from a reliable CDN source
                 const MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+
+                setLoadMsg('Loading detection model (1/3)…');
                 await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+                if (cancelled) return;
+
+                setLoadMsg('Loading landmark model (2/3)…');
                 await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+                if (cancelled) return;
+
+                setLoadMsg('Loading recognition model (3/3)…');
                 await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
-                setModelsLoaded(true);
-                console.log("Face API Models Loaded");
+                if (cancelled) return;
 
-                // Load Reference Image Descriptor
-                const imagePath = '/assets/Shanjay%20Photo.jpg';
-                console.log(`Loading reference image from: ${imagePath}`);
+                setLoadMsg('Loading reference photo…');
+                const img = await faceapi.fetchImage('/assets/Shanjay%20Photo.jpg');
+                const det = await faceapi
+                    .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
+                    .withFaceLandmarks()
+                    .withFaceDescriptor();
 
-                try {
-                    const img = await faceapi.fetchImage(imagePath);
-                    const detection = await faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+                if (cancelled) return;
 
-                    if (detection) {
-                        setReferenceDescriptor(detection.descriptor);
-                        console.log("Reference Face Descriptor Loaded Successfully");
-                    } else {
-                        console.error("No face found in reference image");
-                        setStatusMessage("System Error: No valid face found in admin photo");
-                    }
-                } catch (imgError) {
-                    console.error("Failed to load reference image:", imgError);
-                    setStatusMessage(`Error: Could not load admin photo (${imgError.message})`);
+                if (det) {
+                    setRefDescriptor(det.descriptor);
+                    setFaceReady(true);
+                    setLoadMsg('');
+                    console.log('[AdminLogin] Face-api ready ✔');
+                } else {
+                    console.warn('[AdminLogin] No face in reference photo — fallback mode');
+                    setFallback(true);
+                    setLoadMsg('');
+                    setStatusMsg('⚠ Reference photo has no detectable face — credentials-only mode');
                 }
             } catch (err) {
-                console.error("Error loading models or reference image:", err);
-                setStatusMessage("System Error: AI Models Failed");
+                if (cancelled) return;
+                console.warn('[AdminLogin] Model/photo error:', err.message);
+                setFallback(true);
+                setLoadMsg('');
+                setStatusMsg('⚠ AI models unavailable — credentials-only mode');
             }
-        };
-
-        loadModels();
+        })();
+        return () => { cancelled = true; };
     }, []);
 
-    const stopCamera = () => {
-        if (videoRef.current && videoRef.current.srcObject) {
-            videoRef.current.srcObject.getTracks().forEach(track => track.stop());
-            videoRef.current.srcObject = null;
-        }
+    /* ── Auth logic ── */
+    const credentialsOk = () =>
+        username.trim() === ADMIN_USERNAME && password === ADMIN_PASSWORD;
+
+    /* Credentials-only (fallback) */
+    const handleCredentialLogin = () => {
+        setStep('scanning');
+        setStatusMsg('Verifying…');
+        setTimeout(() => {
+            if (credentialsOk()) {
+                playSound('success');
+                setStep('verified');
+                setStatusMsg('ACCESS GRANTED');
+                setTimeout(onLogin, 1500);
+            } else {
+                playSound('error');
+                setStep('error');
+                setStatusMsg('ACCESS DENIED — Invalid credentials');
+                setTimeout(() => { setStep('input'); setStatusMsg(''); }, 2500);
+            }
+        }, 700);
     };
 
-    // Start Camera on mount
-    useEffect(() => {
-        const startCamera = async () => {
-            try {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: 'user' }
-                });
-                if (videoRef.current) {
-                    videoRef.current.srcObject = stream;
-                }
-            } catch (err) {
-                console.error("Camera access denied:", err);
-                setStatusMessage("Camera Access Denied");
-            }
-        };
-
-        startCamera();
-
-        // Cleanup
-        return () => {
-            stopCamera();
-        };
-    }, []);
-
-    const performFaceScan = async () => {
+    /* Face + credentials */
+    const handleFaceScan = async () => {
         const faceapi = window.faceapi;
-        if (!faceapi) return;
+        if (!faceapi || !refDescriptor) {
+            setStatusMsg('System still initialising — please wait');
+            return;
+        }
 
-        if (!modelsLoaded || !referenceDescriptor) {
-            setStatusMessage("System initializing... please wait");
+        // Check credentials first (fast fail)
+        if (!credentialsOk()) {
+            playSound('error');
+            setStep('error');
+            setStatusMsg('ACCESS DENIED — Invalid credentials');
+            setTimeout(() => { setStep('input'); setStatusMsg(''); }, 2500);
             return;
         }
 
         setStep('scanning');
-        setStatusMessage("Analyzing Face Biometrics...");
+        setStatusMsg('Scanning face…');
 
         try {
-            // Detect face in video
-            const videoEl = videoRef.current;
-            if (!videoEl || videoEl.paused || videoEl.ended) {
-                throw new Error("Camera not active");
+            const video = videoRef.current;
+            if (!video || video.paused || video.ended || !video.srcObject) {
+                throw new Error('Camera not active');
             }
 
-            // Using slightly higher input size (512 vs 416) for better accuracy on mobile cameras
-            const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.5 });
-            const detection = await faceapi.detectSingleFace(videoEl, options).withFaceLandmarks().withFaceDescriptor();
+            const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.5 });
+            const det = await faceapi
+                .detectSingleFace(video, opts)
+                .withFaceLandmarks()
+                .withFaceDescriptor();
 
-            if (!detection) {
-                console.warn("No face detected in video stream");
+            if (!det) {
                 playSound('error');
                 setStep('error');
-                setStatusMessage("NO FACE DETECTED: Center your face in the box");
-                setTimeout(() => {
-                    setStep('input');
-                    setStatusMessage("");
-                }, 2000);
+                setStatusMsg('NO FACE DETECTED — Centre your face in the box');
+                setTimeout(() => { setStep('input'); setStatusMsg(''); }, 2500);
                 return;
             }
 
-            // Comparison with reference descriptor
-            const distance = faceapi.euclideanDistance(detection.descriptor, referenceDescriptor);
-            console.log("Face Distance Check:", distance.toFixed(4));
+            const dist = faceapi.euclideanDistance(det.descriptor, refDescriptor);
+            console.log('[AdminLogin] Face distance:', dist.toFixed(4));
 
-            // Industry standard for face-api.js same-person threshold is 0.6
-            // We use 0.58 for a balance of security and reliability
-            if (distance < 0.6 && username === 'admin' && password === 'admin') {
+            if (dist < 0.6) {
                 playSound('success');
                 setStep('verified');
-                setStatusMessage("BIOMETRIC MATCH CONFIRMED");
+                setStatusMsg('BIOMETRIC MATCH — ACCESS GRANTED');
                 stopCamera();
-                setTimeout(onLogin, 2500);
+                setTimeout(onLogin, 2200);
             } else {
                 playSound('error');
                 setStep('error');
-
-                let failureReason = "ACCESS DENIED: Face Mismatch";
-                if (distance < 0.6 && (username !== 'admin' || password !== 'admin')) {
-                    failureReason = "ACCESS DENIED: Invalid Credentials";
-                }
-
-                setStatusMessage(failureReason);
-                setTimeout(() => {
-                    setStep('input');
-                    setStatusMessage("");
-                }, 2000);
+                setStatusMsg(`FACE MISMATCH (dist ${dist.toFixed(2)}) — Access Denied`);
+                setTimeout(() => { setStep('input'); setStatusMsg(''); }, 2500);
             }
-
         } catch (err) {
-            console.error("Scan error:", err);
+            console.error('[AdminLogin] Scan error:', err);
             playSound('error');
             setStep('error');
-            setStatusMessage("Scan Error: Please try again");
-            setTimeout(() => {
-                setStep('input');
-                setStatusMessage("");
-            }, 2000);
+            setStatusMsg('Scan error — try again');
+            setTimeout(() => { setStep('input'); setStatusMsg(''); }, 2000);
         }
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = e => {
         e.preventDefault();
-        performFaceScan();
+        if (fallback) handleCredentialLogin();
+        else handleFaceScan();
     };
 
+    /* ── Button label ── */
+    const btnLabel = () => {
+        if (loadMsg) return 'Loading AI…';
+        if (step === 'scanning') return 'Verifying…';
+        if (fallback) return 'Login';
+        if (!faceReady) return 'Initialising…';
+        return 'Authenticate';
+    };
+
+    const btnDisabled = (!!(loadMsg) || !faceReady && !fallback) || step === 'scanning';
+
+    /* ── Render ── */
     return (
         <div className="admin-login-container">
             <div className="login-card">
-                {/* Left Side: Form */}
+
+                {/* ── LEFT: Form ── */}
                 <div className="login-left">
                     <div className="brand-header">
-                        <div className="brand-logo">
-                            SECURITY
-                        </div>
+                        <div className="brand-logo">SECURITY</div>
                         <p className="brand-subtitle">Restricted Access Portal</p>
                     </div>
+
+                    {/* Loading progress */}
+                    {loadMsg && (
+                        <div style={{
+                            background: 'rgba(255,255,255,0.04)',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            borderRadius: 8, padding: '8px 12px',
+                            marginBottom: 14, fontSize: 11,
+                            color: '#94a3b8', letterSpacing: 0.5
+                        }}>
+                            ⏳ {loadMsg}
+                        </div>
+                    )}
+
+                    {/* Fallback notice */}
+                    {fallback && (
+                        <div style={{
+                            background: 'rgba(245,158,11,0.07)',
+                            border: '1px solid rgba(245,158,11,0.22)',
+                            borderRadius: 8, padding: '8px 12px',
+                            marginBottom: 14, fontSize: 11,
+                            color: '#f59e0b', letterSpacing: 0.4
+                        }}>
+                            ⚠ Biometric offline — credentials login active
+                        </div>
+                    )}
 
                     <form className="login-form" onSubmit={handleSubmit}>
                         <div className="input-container">
                             <label className="input-label">Username</label>
                             <input
+                                id="admin-username"
                                 type="text"
                                 className="input-field"
                                 value={username}
-                                onChange={(e) => setUsername(e.target.value)}
-                                placeholder="Enter ID"
+                                onChange={e => setUsername(e.target.value)}
+                                placeholder="Enter username"
+                                autoComplete="username"
+                                disabled={step === 'scanning'}
                                 required
                             />
                         </div>
@@ -243,79 +309,142 @@ const AdminLogin = ({ onLogin, onBack }) => {
                         <div className="input-container">
                             <label className="input-label">Password</label>
                             <input
+                                id="admin-password"
                                 type="password"
                                 className="input-field"
                                 value={password}
-                                onChange={(e) => setPassword(e.target.value)}
+                                onChange={e => setPassword(e.target.value)}
                                 placeholder="••••••••"
+                                autoComplete="current-password"
+                                disabled={step === 'scanning'}
                                 required
                             />
                         </div>
-<button
-  type="button"
-  style={{ position: 'absolute', bottom: 10, right: 10, opacity: 0.2 }}
-  onClick={onLogin}
->
-  DEV LOGIN
-</button>
+
                         <div className="login-actions">
-                            <button type="submit" className="submit-btn" disabled={step === 'scanning' || !modelsLoaded}>
-                                {step === 'scanning' ? 'Verifying...' : (!modelsLoaded ? 'Loading AI...' : 'Authenticate')}
+                            <button
+                                id="admin-authenticate-btn"
+                                type="submit"
+                                className="submit-btn"
+                                disabled={btnDisabled}
+                            >
+                                {btnLabel()}
                             </button>
                         </div>
                     </form>
 
-                    {/* <button className="back-link" onClick={onBack}>
-                        Return to Main Menu
-                    </button> */}
+                    {/* Info: what photo is used */}
+                    {faceReady && !fallback && (
+                        <p style={{
+                            marginTop: 16, fontSize: 10, color: '#4b5563',
+                            textAlign: 'center', letterSpacing: 0.4
+                        }}>
+                            🔒 Biometric reference: <em>Shanjay Photo.jpg</em>
+                        </p>
+                    )}
+
                     <button type="button" className="text-btn" onClick={onBack}>
                         Back to Home
                     </button>
                 </div>
 
-                {/* Right Side: Camera Feed */}
+                {/* ── RIGHT: Camera ── */}
                 <div className="login-right">
                     <div className="camera-container">
-                        <video
-                            ref={videoRef}
-                            autoPlay
-                            playsInline
-                            muted
-                            className="camera-feed"
-                        />
-                        <div className="camera-overlay"></div>
+                        {cameraActive ? (
+                            <>
+                                <video
+                                    ref={videoRef}
+                                    autoPlay
+                                    playsInline
+                                    muted
+                                    className="camera-feed"
+                                />
+                                <div className="camera-overlay" />
 
-                        {/* Scannable Area */}
-                        <div className={`face-scanner ${step === 'scanning' ? 'scanning' : ''} ${step === 'error' ? 'error' : ''} ${step === 'verified' ? 'verified' : ''}`}>
-                            <div className="scanner-corner tl"></div>
-                            <div className="scanner-corner tr"></div>
-                            <div className="scanner-corner bl"></div>
-                            <div className="scanner-corner br"></div>
+                                <div className={`face-scanner
+                                    ${step === 'scanning' ? 'scanning' : ''}
+                                    ${step === 'error' ? 'error' : ''}
+                                    ${step === 'verified' ? 'verified' : ''}`}
+                                >
+                                    <div className="scanner-corner tl" />
+                                    <div className="scanner-corner tr" />
+                                    <div className="scanner-corner bl" />
+                                    <div className="scanner-corner br" />
 
-                            {/* Scanning Beam */}
-                            {step === 'scanning' && <div className="scan-beam"></div>}
+                                    {step === 'scanning' && <div className="scan-beam" />}
 
-                            {/* Verified Photo Overlay */}
-                            {step === 'verified' && (
-                                <div className="verified-photo-overlay">
-                                    <div className="verified-image-container">
-                                        <img src="/assets/Shanjay%20Photo.jpg" alt="Identity Matched" className="verified-image" />
-                                        <div className="match-overlay">
-                                            <span>IDENTITY VERIFIED</span>
+                                    {step === 'verified' && (
+                                        <div className="verified-photo-overlay">
+                                            <div className="verified-image-container">
+                                                <img
+                                                    src="/assets/Shanjay%20Photo.jpg"
+                                                    alt="Identity matched"
+                                                    className="verified-image"
+                                                />
+                                                <div className="match-overlay">
+                                                    <span>IDENTITY VERIFIED</span>
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
-                                </div>
-                            )}
+                                    )}
 
-                            {/* Status Text under the box */}
-                            {statusMessage && (
-                                <div className="scan-status" style={{ opacity: 1, color: step === 'error' ? '#a57a38' : '#b29e3b' }}>
-                                    {statusMessage}
+                                    {statusMsg && (
+                                        <div className="scan-status" style={{
+                                            opacity: 1,
+                                            color: step === 'error' ? '#f87171'
+                                                : step === 'verified' ? '#4ade80'
+                                                    : '#f59e0b'
+                                        }}>
+                                            {statusMsg}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
+                            </>
+                        ) : (
+                            /* No camera panel */
+                            <div style={{
+                                width: '100%', height: '100%',
+                                display: 'flex', flexDirection: 'column',
+                                alignItems: 'center', justifyContent: 'center', gap: 16
+                            }}>
+                                <div style={{
+                                    width: 88, height: 88, borderRadius: '50%',
+                                    background: step === 'verified' ? 'rgba(74,222,128,0.1)'
+                                        : step === 'error' ? 'rgba(248,113,113,0.1)'
+                                            : 'rgba(255,255,255,0.05)',
+                                    border: `2px solid ${step === 'verified' ? '#4ade80'
+                                            : step === 'error' ? '#f87171'
+                                                : 'rgba(255,255,255,0.12)'
+                                        }`,
+                                    display: 'flex', alignItems: 'center',
+                                    justifyContent: 'center', fontSize: 38,
+                                    transition: 'all 0.3s'
+                                }}>
+                                    {step === 'verified' ? '✅'
+                                        : step === 'error' ? '❌'
+                                            : step === 'scanning' ? '⏳'
+                                                : '🔐'}
+                                </div>
+                                {statusMsg && (
+                                    <div style={{
+                                        color: step === 'error' ? '#f87171'
+                                            : step === 'verified' ? '#4ade80'
+                                                : '#f59e0b',
+                                        fontSize: 11, fontWeight: 700,
+                                        letterSpacing: 1, textTransform: 'uppercase',
+                                        textAlign: 'center', maxWidth: 200
+                                    }}>{statusMsg}</div>
+                                )}
+                                <div style={{ color: '#374151', fontSize: 10, textAlign: 'center' }}>
+                                    {faceReady ? 'Biometric ready — camera access required'
+                                        : fallback ? 'Credentials-only mode' : 'Loading…'}
+                                </div>
+                            </div>
+                        )}
                     </div>
                 </div>
+
             </div>
         </div>
     );

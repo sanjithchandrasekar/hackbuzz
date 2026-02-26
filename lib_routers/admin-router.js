@@ -12,8 +12,14 @@ function setCors(res) {
 }
 
 function getSubPath(url) {
-    const match = url.match(/\/api\/admin\/(.+?)(\?|$)/);
-    return match ? match[1].split('/') : [];
+    // More robust parsing to handle Vercel rewrites and restored URLs
+    try {
+        const pathPart = url.split('?')[0];
+        const match = pathPart.match(/\/admin\/(.+)$/);
+        return match ? match[1].split('/') : [];
+    } catch (e) {
+        return [];
+    }
 }
 
 async function handleAllStudents(req, res) {

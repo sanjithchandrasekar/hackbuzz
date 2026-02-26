@@ -70,12 +70,13 @@
     border: 1px solid rgba(255, 255, 255, 0.08);
 
     box-shadow:
-        0 0 0 1px rgba(255,255,255,0.04),
+        0 0 0 1px rgba(255, 255, 255, 0.04),
         0 20px 40px rgba(0, 0, 0, 0.35);
 
     overflow: hidden;
     z-index: 1;
 }
+
 @keyframes slideInUp {
     from {
         opacity: 0;
@@ -196,6 +197,7 @@
 .login-actions {
     margin-top: 30px;
 }
+
 .submit-btn {
     width: 100%;
     background: #ffffff;
@@ -253,17 +255,17 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    opacity: 0.6;
-    filter: sepia(100%) hue-rotate(5deg) saturate(1.5) contrast(1.2);
-    /* Gold Tint */
+    opacity: 1;
+    filter: none;
+    /* Clear, natural camera feed */
 }
 
 /* Grid Overlay on Camera */
 .camera-overlay {
     position: absolute;
     inset: 0;
-    background-image: linear-gradient(rgba(255, 204, 0, 0.1) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 204, 0, 0.1) 1px, transparent 1px);
+    background-image: linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
     background-size: 40px 40px;
     pointer-events: none;
     z-index: 2;

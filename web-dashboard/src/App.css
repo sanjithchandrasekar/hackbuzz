@@ -7,11 +7,13 @@
     padding: 0;
     box-sizing: border-box;
 }
+
 html {
     background: #0b0f1a;
     scrollbar-gutter: stable;
-    
+
 }
+
 html,
 body {
     width: 100%;
@@ -26,27 +28,13 @@ body {
 
 body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    /* background: #0f172a; */
-    background: transparent; /* let html handle it */
+    background: transparent;
     color: #f8fafc;
 }
 
-   /* ===============================
-   Fintech Home Redesign
+/* ===============================
+   Home Page — Split Layout
 ================================ */
-.landing-title {
-    font-size: clamp(42px, 4vw, 24px);
-    font-weight: 700;
-    letter-spacing: -0.5px;
-    color: #ffffff;
-}
-
-.landing-title span {
-    background: linear-gradient(to right, #00bfff, #007bff);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
-
 .home-page {
     position: relative;
     min-height: 100svh;
@@ -54,7 +42,6 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    /* overflow: hidden; */
     font-family: 'Inter', sans-serif;
 }
 
@@ -66,225 +53,241 @@ body {
     filter: blur(120px);
     top: -100px;
     right: -100px;
+    pointer-events: none;
 }
 
-.home-container {
+.home-split-container {
     position: relative;
-    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     width: 100%;
     max-width: 1200px;
-    padding: 40px 20px;
+    padding: 40px 40px;
+    gap: 60px;
 }
 
-.home-title {
-    font-size: 32px;
-    font-weight: 300;
-    letter-spacing: -1px;
+/* Left Side — Title & Subtitle */
+.home-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.landing-title {
+    font-size: clamp(32px, 3.5vw, 52px);
+    font-weight: 700;
+    letter-spacing: -0.5px;
     color: #ffffff;
+    line-height: 1.15;
+}
+
+.landing-title span {
+    background: linear-gradient(to right, #00bfff, #007bff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
 }
 
 .home-subtitle {
-    margin-top: 12px;
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 16px;
-}
-
-.role-cards {
-    margin-top: 60px;
-    display: flex;
-    gap: 30px;
-    justify-content: center;
-    flex-wrap: wrap;
-}
-
-.role-card {
-    background: rgba(255, 255, 255, 0.03);
-    backdrop-filter: blur(12px);
-    border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    position: relative;
-    padding: 28px;
-    transition: all 0.3s ease;
-
-    box-shadow:
-        0 0 0 1px rgba(255,255,255,0.04),
-        0 20px 40px rgba(0, 0, 0, 0.35);
-}
-
-.role-card:hover {
-    transform: translateY(-8px);
-    border-color: rgba(255,255,255,0.2);
-}
-.role-card::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 20px;
-    bottom: 20px;
-    width: 4px;
-    border-radius: 4px;
-    background: linear-gradient(to bottom, #00bfff, #007bff);
-}
-
-.role-card h2 {
-    color: #ffffff;
-    font-size: 22px;
-    margin-bottom: 10px;
-}
-
-.role-card p {
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 14px;
-    margin-bottom: 30px;
-}
-
-.role-btn {
-    background: rgba(255,255,255,0.9);
-    color: #0b0f1a;
-    border: none;
-    padding: 10px 20px;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 13px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-}
-
-.role-btn:hover {
-    background: #f0f0f0;
-}
-
-.role-accent {
-    position: absolute;
-    left: 0;
-    top: 0;
-    height: 100%;
-    width: 4px;
-    border-radius: 20px 0 0 20px;
-}
-
-/* Role Colors */
-/* .admin-card .role-accent {
-    background: #7b5cff;
-}
-
-.student-card .role-accent {
-    background: #00bfff;
-}
-
-.faculty-card .role-accent {
-    background: #00c896;
-} */
-
-/* Slightly emphasize student card */
-.featured {
-    transform: scale(1.05);
-}
-
-
-/* Home Page 
-.home-page {
-    min-height: 100vh;
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-}
-
-.home-container {
-    text-align: center;
-    max-width: 1000px;
-    width: 100%;
-}
-
-.home-container h1 {
-    font-size: clamp(32px, 8vw, 64px);
-
-    color: white;
-    margin-bottom: 16px;
-    font-weight: 800;
-    letter-spacing: -0.025em;
-}
-
-.home-container .subtitle {
-    font-size: clamp(16px, 3vw, 20px);
-    color: rgba(255, 255, 255, 0.7);
-    margin-bottom: 48px;
-}
-
-.role-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 24px;
-    margin-bottom: 48px;
-}
-
-.role-card {
-    background: rgba(255, 255, 255, 0.05);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 24px;
-    padding: 40px 32px;
-    cursor: pointer;
-    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-}
-
-.role-card:hover {
-    background: rgba(255, 255, 255, 0.08);
-    transform: translateY(-10px);
-    border-color: rgba(255, 255, 255, 0.2);
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-}
-
-.role-icon {
-    font-size: 64px;
-    margin-bottom: 24px;
-}
-
-.role-card h2 {
-    font-size: 24px;
-    color: white;
-    margin-bottom: 12px;
-}
-
-.role-card p {
-    color: rgba(255, 255, 255, 0.6);
+    margin-top: 16px;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 17px;
     line-height: 1.6;
-    margin-bottom: 32px;
-    font-size: 15px;
+    max-width: 440px;
 }
 
-.role-btn {
-    background: linear-gradient(135deg, #6366f1, #a855f7);
-    color: white;
-    border: none;
-    padding: 14px 40px;
-    border-radius: 30px;
-    font-size: 16px;
+.home-footer {
+    margin-top: 48px;
+    color: rgba(255, 255, 255, 0.2);
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+}
+
+/* Right Side — Login Card */
+.home-right {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 420px;
+}
+
+/* ===============================
+   Login Glass Card (inline in App)
+================================ */
+.login-glass-card {
+    background: rgba(25, 33, 51, 0.4);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 28px;
+    width: 100%;
+    padding: 44px 36px;
+    box-shadow: 0 40px 100px rgba(0, 0, 0, 0.5);
+    animation: slideUpFade 0.6s ease-out;
+}
+
+.login-card-header h2 {
+    font-size: 24px;
+    font-weight: 700;
+    margin-bottom: 26px;
+    color: #ffffff;
+    letter-spacing: -0.5px;
+}
+
+.login-card-header p {
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 14px;
+    margin-bottom: 32px;
+}
+
+/* Form Styles */
+.login-form-unified {
+    text-align: left;
+}
+
+.input-box {
+    margin-bottom: 22px;
+}
+
+.input-box label {
+    display: block;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 13px;
     font-weight: 600;
+    margin-bottom: 10px;
+    padding-left: 4px;
+}
+
+.input-box input {
+    width: 100%;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 14px;
+    padding: 16px 20px;
+    color: #ffffff;
+    font-size: 15px;
+    transition: all 0.3s;
+}
+
+.input-box input:focus {
+    outline: none;
+    background: rgba(255, 255, 255, 0.05);
+    border-color: #007bff;
+    box-shadow: 0 0 0 4px rgba(0, 123, 255, 0.1);
+}
+
+.input-box input::placeholder {
+    color: rgba(255, 255, 255, 0.25);
+}
+
+.error-message-unified {
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 12px 16px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    border: 1px solid rgba(239, 68, 68, 0.2);
+}
+
+.login-submit-btn {
+    width: 100%;
+    background: linear-gradient(135deg, #007bff, #00bfff);
+    color: #ffffff;
+    border: none;
+    border-radius: 14px;
+    padding: 18px;
+    font-size: 16px;
+    font-weight: 700;
     cursor: pointer;
     transition: all 0.3s;
-    margin-top: auto;
+    margin-top: 4px;
+    box-shadow: 0 10px 25px rgba(0, 123, 255, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
-.role-btn:hover {
-    transform: scale(1.05);
-    box-shadow: 0 10px 25px -5px rgba(99, 102, 241, 0.5);
+.login-submit-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 15px 30px rgba(0, 123, 255, 0.35);
 }
 
-.classroom-btn {
-    background: linear-gradient(135deg, #10b981, #06b6d4);
+.login-submit-btn:active {
+    transform: translateY(0);
 }
 
-.mobile-btn {
-    background: linear-gradient(135deg, #f43f5e, #ec4899);
+.login-submit-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
 }
-*/
-/* Global Responsive Back Button */
+
+.back-link-btn {
+    background: none;
+    border: none;
+    color: #94a3b8;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    margin-top: 28px;
+    transition: color 0.2s;
+    padding: 0;
+}
+
+.back-link-btn:hover {
+    color: #ffffff;
+}
+
+/* Login Spinner */
+.login-spinner {
+    width: 20px;
+    height: 20px;
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #ffffff;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    display: inline-block;
+}
+
+/* Animations */
+@keyframes slideUpFade {
+    from {
+        opacity: 0;
+        transform: translateY(30px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* ===============================
+   Page Transition Animations
+================================ */
+.page-transition {
+    animation: pageFadeIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    will-change: transform, opacity;
+}
+
+@keyframes pageFadeIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 15px, 0);
+    }
+
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
+}
+
+/* ===============================
+   Global Responsive Back Button
+================================ */
 .back-btn {
     position: fixed;
     top: 20px;
@@ -306,6 +309,7 @@ body {
     background: rgba(30, 41, 59, 1);
     transform: translateX(-4px);
 }
+
 .text-btn {
     background: none;
     border: none;
@@ -313,15 +317,15 @@ body {
     font-size: 14px;
     cursor: pointer;
     margin-top: 16px;
-
-    display: block;          /* important */
-    width: 100%;             /* take full width */
-    text-align: center;      /* center text */
+    display: block;
+    width: 100%;
+    text-align: center;
 }
 
 .text-btn:hover {
     color: #ffffff;
 }
+
 /* Loading Screen */
 .loader-ring {
     width: 60px;
@@ -339,32 +343,54 @@ body {
     }
 }
 
-/* Page Transition Animations */
-.page-transition {
-    animation: pageFadeIn 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    will-change: transform, opacity;
+/* ===============================
+   Responsive — Mobile
+================================ */
+@media (max-width: 768px) {
+    .home-split-container {
+        flex-direction: column;
+        padding: 40px 20px;
+        gap: 36px;
+        text-align: center;
+    }
+
+    .home-left {
+        align-items: center;
+    }
+
+    .home-subtitle {
+        max-width: 100%;
+    }
+
+    .home-right {
+        max-width: 100%;
+    }
+
+    .login-glass-card {
+        padding: 32px 24px;
+    }
+
+    .login-card-header h2 {
+        font-size: 24px;
+    }
+
+    .home-footer {
+        margin-top: 0;
+    }
 }
 
-@keyframes pageFadeIn {
-    from {
-        opacity: 0;
-        transform: translate3d(0, 15px, 0);
+@media (max-width: 480px) {
+    .landing-title {
+        font-size: 28px;
     }
 
-    to {
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-    }
-}
-
-/* Mobile Adjustments */
-@media (max-width: 640px) {
-    .home-page {
-        padding: 20px;
+    .home-split-container {
+        padding: 24px 16px;
     }
 
-    .role-cards {
-        grid-template-columns: 1fr;
+    .login-glass-card {
+        padding: 28px 20px;
+        border-radius: 20px;
     }
 
     .back-btn {
@@ -373,5 +399,4 @@ body {
         padding: 8px 14px;
         font-size: 13px;
     }
-    
 }

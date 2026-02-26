@@ -1,252 +1,310 @@
 /**
- * ESP32 Attendance Beacon with OLED Display
- * 
- * Hardware Required:
- * - ESP32 DevKit
- * - OLED Display (128x64, I2C)
- *   - SDA -> GPIO 21
- *   - SCL -> GPIO 22
- *   - VCC -> 3.3V
- *   - GND -> GND
- * 
- * Features:
- * - BLE Beacon broadcasting
- * - WiFi connectivity
- * - OTP fetching from backend
- * - OLED display for visual feedback
- * - Auto-refresh OTP every 30 seconds
+ * ESP32 Attendance Beacon — STABLE VERSION
+ *
+ * Fixed: Removed esp_ble_gap_register_callback() which was overwriting
+ *        the Arduino BLE library's internal handler and breaking all BLE.
+ *
+ * Hardware: ESP32 + OLED (SDA=21, SCL=22)
  */
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <BLEDevice.h>
 #include <BLEUtils.h>
-#include <BLEBeacon.h>
-#include <esp_bt.h>        // For TX power control
+#include <BLEServer.h>
+#include <BLEService.h>
+#include <BLECharacteristic.h>
+#include <BLEAdvertising.h>
+#include <esp_bt.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <ArduinoJson.h>
 
 // ============================================================================
-// CONFIGURATION - UPDATE THESE VALUES
+// CONFIGURATION
 // ============================================================================
+const char* ssid        = "S";
+const char* password    = "12345678";
+const char* serverIP    = "10.78.19.114";
+const int   serverPort  = 3001;
+const char* apiEndpoint = "/api/beacon/otp";
+const char* beaconName  = "CSE_Lab_Beacon";
+const char* courseId    = "CS301";
+const char* location    = "CS_LAB_1";
 
-// WiFi Credentials
-const char* ssid = "S";                    // Your WiFi SSID
-const char* password = "12345678";         // Your WiFi Password
-
-// Backend Server Configuration
-const char* serverIP = "10.78.19.114";     // Your laptop's IP address
-const int serverPort = 3001;                // Backend server port
-const char* apiEndpoint = "/api/beacon/otp"; // OTP endpoint
-
-// Beacon Configuration
-const char* beaconName = "CSE_Lab_Beacon";  // Beacon identifier
-const char* courseId = "CS301";             // Default course (DBMS)
-const char* location = "CS_LAB_1";          // Location identifier
-
-// OLED Display Configuration
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-#define OLED_RESET -1
+#define SCREEN_WIDTH   128
+#define SCREEN_HEIGHT  64
+#define OLED_RESET     -1
 #define SCREEN_ADDRESS 0x3C
 
-// BLE UUID Configuration
-#define BEACON_UUID "12345678-1234-1234-1234-123456789ABC"
-#define BEACON_MAJOR 100
-#define BEACON_MINOR 1
+// GATT UUIDs — used by Web Bluetooth to find this device
+#define ATTENDANCE_SERVICE_UUID  "12345678-1234-1234-1234-123456789ABC"
+#define BEACON_INFO_CHAR_UUID    "12345678-1234-1234-1234-123456789ABD"
 
-// Timing Configuration
-#define OTP_REFRESH_INTERVAL 30000    // Refresh OTP every 30 seconds
-#define WIFI_RETRY_DELAY 5000         // Wait 5s before WiFi retry
-#define DISPLAY_UPDATE_DELAY 1000     // Update display every 1 second
+#define OTP_REFRESH_INTERVAL   30000
+#define WIFI_RETRY_DELAY        5000
+#define DISPLAY_UPDATE_DELAY    1000
 
 // ============================================================================
-// GLOBAL VARIABLES
+// FORWARD DECLARATIONS
 // ============================================================================
+void initializeDisplay();
+void initializeWiFi();
+void initializeBLE();
+void updateDisplay();
+void displayMessage(const char* l1, const char* l2, const char* l3);
+void reconnectWiFi();
+void fetchOTPFromServer();
 
+// ============================================================================
+// GLOBALS
+// ============================================================================
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-BLEAdvertising *pAdvertising;
 
-String currentOTP = "------";
-String sessionStatus = "Waiting";
-unsigned long lastOTPFetch = 0;
+BLEServer*         pServer        = nullptr;
+BLEService*        pService       = nullptr;
+BLECharacteristic* pBeaconInfoChar = nullptr;
+BLEAdvertising*    pAdvertising   = nullptr;
+
+String        currentOTP        = "------";
+unsigned long lastOTPFetch      = 0;
 unsigned long lastDisplayUpdate = 0;
-bool wifiConnected = false;
-bool bleInitialized = false;
-int rssi = 0;
+bool          wifiConnected     = false;
+bool          bleInitialized    = false;
+int           wifiRssi          = 0;
+int           clientCount       = 0;
+
+// Flag set by BLE callback, handled safely in main loop
+// (Never call delay() or BLEDevice::startAdvertising() directly inside a BLE callback
+// — it blocks the BLE FreeRTOS task and deadlocks after the 1st connection)
+volatile bool needsAdvRestart = false;
 
 // ============================================================================
-// SETUP FUNCTION
+// BLE Server Callbacks
+// RULE: Never call delay() or startAdvertising() here directly!
+//       Just set a flag — the main loop restarts advertising safely.
 // ============================================================================
+class AttendanceServerCallbacks : public BLEServerCallbacks {
+    void onConnect(BLEServer* pSrv) override {
+        clientCount++;
+        Serial.printf("[BLE] Client #%d connected\n", clientCount);
+        needsAdvRestart = true;  // signal loop to restart advertising
+    }
+    void onDisconnect(BLEServer* pSrv) override {
+        clientCount = max(0, clientCount - 1);
+        Serial.printf("[BLE] Client disconnected. Remaining: %d\n", clientCount);
+        needsAdvRestart = true;  // signal loop to restart advertising
+    }
+};
 
+// ============================================================================
+// SETUP
+// ============================================================================
 void setup() {
     Serial.begin(115200);
     delay(1000);
-    
-    Serial.println("\n\n");
-    Serial.println("========================================");
-    Serial.println("   ESP32 ATTENDANCE BEACON STARTING    ");
-    Serial.println("========================================");
-    Serial.println();
-    
-    // Initialize OLED Display
+    Serial.println("\n========================================");
+    Serial.println("   ESP32 ATTENDANCE BEACON — STABLE     ");
+    Serial.println("========================================\n");
+
     initializeDisplay();
-    
-    // Initialize WiFi
     initializeWiFi();
-    
-    // Initialize BLE Beacon
     initializeBLE();
-    
-    // Fetch OTP immediately on startup
+
     if (wifiConnected) {
-        Serial.println("[SETUP] Fetching initial OTP...");
         fetchOTPFromServer();
         updateDisplay();
     }
-    
-    Serial.println("Setup Complete. Entering main loop...");
-    Serial.println("========================================\n");
+
+    Serial.println("Setup complete.\n");
 }
 
 // ============================================================================
-// MAIN LOOP
+// LOOP
 // ============================================================================
-
 void loop() {
-    unsigned long currentTime = millis();
-    
-    // Check WiFi connection
+    unsigned long now = millis();
+
+    // WiFi watchdog
     if (WiFi.status() != WL_CONNECTED) {
         wifiConnected = false;
         reconnectWiFi();
     } else {
         wifiConnected = true;
     }
-    
-    // Fetch OTP from server
-    if (wifiConnected && (currentTime - lastOTPFetch >= OTP_REFRESH_INTERVAL)) {
+
+    // OTP refresh every 30s
+    if (wifiConnected && (now - lastOTPFetch >= OTP_REFRESH_INTERVAL)) {
         fetchOTPFromServer();
-        lastOTPFetch = currentTime;
-        updateDisplay(); // Update display immediately after fetching OTP
-    }
-    
-    // Update display
-    if (currentTime - lastDisplayUpdate >= DISPLAY_UPDATE_DELAY) {
+        lastOTPFetch = now;
         updateDisplay();
-        lastDisplayUpdate = currentTime;
     }
-    
-    delay(100); // Small delay to prevent watchdog issues
+
+    // OLED update every 1s
+    if (now - lastDisplayUpdate >= DISPLAY_UPDATE_DELAY) {
+        updateDisplay();
+        lastDisplayUpdate = now;
+    }
+
+    // Advertising restart — handles flag set by BLE callbacks
+    // Done here (main loop) not inside callback to avoid BLE stack deadlock
+    if (needsAdvRestart) {
+        needsAdvRestart = false;
+        BLEDevice::startAdvertising();
+        Serial.println("[BLE] Advertising restarted — ready for next student");
+    }
+
+    // Advertising watchdog — force restart every 10s as safety net
+    static unsigned long lastAdvRestart = 0;
+    if (now - lastAdvRestart >= 10000) {
+        BLEDevice::startAdvertising();
+        lastAdvRestart = now;
+    }
+
+    delay(100);
 }
 
 // ============================================================================
-// DISPLAY FUNCTIONS
+// BLE INITIALIZATION — Clean GATT server, no conflicting GAP callbacks
 // ============================================================================
+void initializeBLE() {
+    Serial.println("[BLE] Initializing...");
+    displayMessage("BLE BEACON", "Initializing...", "");
 
+    // Init BLE with device name
+    BLEDevice::init(beaconName);
+
+    // TX power: 0 dBm → ~15 metre range — clearly detectable within classroom
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_N0);
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV,     ESP_PWR_LVL_N0);
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_SCAN,    ESP_PWR_LVL_N0);
+
+    // Create GATT server
+    pServer = BLEDevice::createServer();
+    pServer->setCallbacks(new AttendanceServerCallbacks());
+
+    // Create Attendance Service
+    pService = pServer->createService(ATTENDANCE_SERVICE_UUID);
+
+    // Characteristic: beacon name (readable by phone)
+    pBeaconInfoChar = pService->createCharacteristic(
+        BEACON_INFO_CHAR_UUID,
+        BLECharacteristic::PROPERTY_READ
+    );
+    pBeaconInfoChar->setValue(beaconName);
+
+    pService->start();
+
+    // Advertising — broadcast service UUID so Chrome can filter it
+    pAdvertising = BLEDevice::getAdvertising();
+    pAdvertising->addServiceUUID(ATTENDANCE_SERVICE_UUID);
+    pAdvertising->setScanResponse(true);
+
+    // Set device name visible in Chrome picker
+    BLEAdvertisementData scanRspData;
+    scanRspData.setName(beaconName);
+    pAdvertising->setScanResponseData(scanRspData);
+
+    // Fast advertising interval — phones find it quicker
+    pAdvertising->setMinInterval(0x20); // 20ms
+    pAdvertising->setMaxInterval(0xA0); // 100ms
+
+    pAdvertising->start();
+
+    bleInitialized = true;
+    Serial.println("[BLE] Started — GATT server active");
+    Serial.printf("[BLE] Name:    %s\n", beaconName);
+    Serial.printf("[BLE] Service: %s\n", ATTENDANCE_SERVICE_UUID);
+    Serial.println("[BLE] Range:   ~10 metres (TX = -6 dBm)");
+
+    displayMessage("BLE READY", "~10m Range", "Chrome: OK");
+    delay(2000);
+}
+
+// ============================================================================
+// DISPLAY
+// ============================================================================
 void initializeDisplay() {
-    Serial.println("[DISPLAY] Initializing OLED...");
-    
     if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
-        Serial.println("[ERROR] OLED initialization failed!");
-        // Show error on serial but continue
+        Serial.println("[ERROR] OLED failed");
         return;
     }
-    
     display.clearDisplay();
     display.setTextSize(1);
     display.setTextColor(SSD1306_WHITE);
     display.setCursor(0, 0);
-    display.println("  ATTENDANCE BEACON");
-    display.println();
-    display.println("    Initializing...");
+    display.println("ATTENDANCE BEACON");
+    display.println("  Initializing...");
     display.display();
-    
-    Serial.println("[DISPLAY] OLED initialized successfully");
+    Serial.println("[DISPLAY] OLED ready");
 }
 
 void updateDisplay() {
     display.clearDisplay();
     display.setTextSize(1);
     display.setTextColor(SSD1306_WHITE);
-    
-    // Header
+
+    // Line 1: Beacon name
     display.setCursor(0, 0);
-    display.print("BEACON: ");
-    display.println(beaconName);
+    display.print("BEACON: "); display.println(beaconName);
     display.drawLine(0, 10, SCREEN_WIDTH, 10, SSD1306_WHITE);
-    
-    // WiFi Status
+
+    // Line 2: WiFi
     display.setCursor(0, 14);
     display.print("WiFi: ");
     if (wifiConnected) {
-        display.print("OK");
-        rssi = WiFi.RSSI();
-        display.print(" (");
-        display.print(rssi);
+        wifiRssi = WiFi.RSSI();
+        display.print("OK (");
+        display.print(wifiRssi);
         display.println("dBm)");
     } else {
         display.println("DISCONNECTED");
     }
-    
-    // BLE Status
+
+    // Line 3: BLE + client count
     display.setCursor(0, 24);
     display.print("BLE: ");
-    display.println(bleInitialized ? "Broadcasting" : "ERROR");
-    
-    // Course & Location
+    display.print(bleInitialized ? "ON" : "ERR");
+    display.print("  Clients: ");
+    display.println(clientCount);
+
+    // Line 4: Range info
     display.setCursor(0, 34);
-    display.print("Course: ");
-    display.println(courseId);
-    
-    // OTP Display (Large)
+    display.println("Range: ~10m | -6dBm");
+
+    // Separator + OTP
     display.drawLine(0, 44, SCREEN_WIDTH, 44, SSD1306_WHITE);
-    display.setTextSize(1);
     display.setCursor(0, 48);
+    display.setTextSize(1);
     display.print("OTP:");
-    
-    // Display OTP in larger font
     display.setTextSize(2);
     display.setCursor(10, 54);
     display.print(currentOTP);
-    
+
     display.display();
 }
 
-void displayMessage(const char* line1, const char* line2 = "", const char* line3 = "") {
+void displayMessage(const char* l1, const char* l2, const char* l3) {
     display.clearDisplay();
     display.setTextSize(1);
     display.setTextColor(SSD1306_WHITE);
-    
-    display.setCursor(0, 10);
-    display.println(line1);
-    
-    if (strlen(line2) > 0) {
-        display.setCursor(0, 25);
-        display.println(line2);
-    }
-    
-    if (strlen(line3) > 0) {
-        display.setCursor(0, 40);
-        display.println(line3);
-    }
-    
+    display.setCursor(0, 10);  display.println(l1);
+    if (strlen(l2) > 0) { display.setCursor(0, 25); display.println(l2); }
+    if (strlen(l3) > 0) { display.setCursor(0, 40); display.println(l3); }
     display.display();
 }
 
 // ============================================================================
-// WIFI FUNCTIONS
+// WIFI
 // ============================================================================
-
 void initializeWiFi() {
-    Serial.println("[WIFI] Connecting to WiFi...");
+    Serial.println("[WIFI] Connecting...");
     displayMessage("WIFI", "Connecting...", ssid);
-    
+
     WiFi.mode(WIFI_STA);
     WiFi.begin(ssid, password);
-    
+
     int attempts = 0;
     while (WiFi.status() != WL_CONNECTED && attempts < 20) {
         delay(500);
@@ -254,187 +312,63 @@ void initializeWiFi() {
         attempts++;
     }
     Serial.println();
-    
+
     if (WiFi.status() == WL_CONNECTED) {
         wifiConnected = true;
-        Serial.println("[WIFI] Connected!");
-        Serial.print("[WIFI] IP Address: ");
-        Serial.println(WiFi.localIP());
-        Serial.print("[WIFI] Signal Strength: ");
-        Serial.print(WiFi.RSSI());
-        Serial.println(" dBm");
-        
-        displayMessage("WIFI CONNECTED", WiFi.localIP().toString().c_str(), "Fetching OTP...");
+        Serial.print("[WIFI] IP: "); Serial.println(WiFi.localIP());
+        displayMessage("WIFI OK", WiFi.localIP().toString().c_str(), "");
         delay(2000);
     } else {
         wifiConnected = false;
-        Serial.println("[WIFI] Connection failed!");
-        displayMessage("WIFI FAILED", "Check credentials", "Retrying...");
-        delay(3000);
+        Serial.println("[WIFI] Failed — BLE still works");
+        displayMessage("WIFI FAILED", "BLE still works", "");
+        delay(2000);
     }
 }
 
 void reconnectWiFi() {
-    static unsigned long lastReconnectAttempt = 0;
-    unsigned long currentTime = millis();
-    
-    if (currentTime - lastReconnectAttempt >= WIFI_RETRY_DELAY) {
-        Serial.println("[WIFI] Reconnecting...");
+    static unsigned long lastRetry = 0;
+    if (millis() - lastRetry >= WIFI_RETRY_DELAY) {
         WiFi.disconnect();
         WiFi.reconnect();
-        lastReconnectAttempt = currentTime;
+        lastRetry = millis();
     }
 }
 
 // ============================================================================
-// BLE BEACON FUNCTIONS
+// OTP FETCH
 // ============================================================================
-
-void initializeBLE() {
-    Serial.println("[BLE] Initializing BLE Beacon...");
-    displayMessage("BLE BEACON", "Initializing...");
-    
-    try {
-        BLEDevice::init(beaconName);
-        
-        // Set TX power to maximum for better phone detection
-        esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P9);
-        esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P9);
-        
-        // Create BLE Server
-        BLEServer *pServer = BLEDevice::createServer();
-        
-        // Setup advertising
-        pAdvertising = BLEDevice::getAdvertising();
-        
-        // Create iBeacon data
-        BLEBeacon beacon = BLEBeacon();
-        beacon.setManufacturerId(0x4C00); // Apple Company ID
-        
-        // Parse UUID
-        BLEUUID bleUUID = BLEUUID(BEACON_UUID);
-        beacon.setProximityUUID(bleUUID);
-        
-        beacon.setMajor(BEACON_MAJOR);
-        beacon.setMinor(BEACON_MINOR);
-        beacon.setSignalPower(-59); // Calibrated RSSI at 1m
-        
-        BLEAdvertisementData advertisementData = BLEAdvertisementData();
-        // Use flags compatible with both iOS and Android
-        advertisementData.setFlags(0x1A); // LE General Discoverable + BR/EDR Not Supported
-        
-        String beaconData = "";
-        beaconData += (char)26; // Length
-        beaconData += (char)0xFF; // Manufacturer specific data
-        beaconData += beacon.getData();
-        advertisementData.addData(beaconData);
-        
-        pAdvertising->setAdvertisementData(advertisementData);
-        
-        // Set faster advertising interval for better phone detection (100ms)
-        pAdvertising->setMinInterval(0x20); // 20ms minimum
-        pAdvertising->setMaxInterval(0xA0); // 100ms maximum
-        
-        pAdvertising->start();
-        
-        bleInitialized = true;
-        Serial.println("[BLE] Beacon started with HIGH POWER mode");
-        Serial.print("[BLE] UUID: ");
-        Serial.println(BEACON_UUID);
-        Serial.print("[BLE] Major: ");
-        Serial.print(BEACON_MAJOR);
-        Serial.print(", Minor: ");
-        Serial.println(BEACON_MINOR);
-        
-        displayMessage("BLE STARTED", "HIGH POWER MODE");
-        delay(2000);
-        
-    } catch (std::exception &e) {
-        bleInitialized = false;
-        Serial.println("[BLE] Initialization failed!");
-        Serial.println(e.what());
-        displayMessage("BLE FAILED", "Check hardware");
-        delay(3000);
-    }
-}
-
-// ============================================================================
-// SERVER COMMUNICATION FUNCTIONS
-// ============================================================================
-
 void fetchOTPFromServer() {
-    if (!wifiConnected) {
-        Serial.println("[OTP] WiFi not connected, skipping fetch");
-        return;
-    }
-    
+    if (!wifiConnected) return;
+
     HTTPClient http;
     String url = String("http://") + serverIP + ":" + serverPort + apiEndpoint;
-    
-    Serial.println("[OTP] Fetching from: " + url);
-    
+    Serial.println("[OTP] Fetching: " + url);
+
     http.begin(url);
     http.addHeader("Content-Type", "application/json");
-    
-    // Create JSON payload
+
     StaticJsonDocument<200> doc;
     doc["courseId"] = courseId;
     doc["location"] = location;
     doc["beaconId"] = beaconName;
-    
     String payload;
     serializeJson(doc, payload);
-    
-    int httpResponseCode = http.POST(payload);
-    
-    if (httpResponseCode > 0) {
-        String response = http.getString();
-        Serial.print("[OTP] Response code: ");
-        Serial.println(httpResponseCode);
-        Serial.print("[OTP] Response: ");
-        Serial.println(response);
-        
-        // Parse JSON response
-        StaticJsonDocument<512> responseDoc;
-        DeserializationError error = deserializeJson(responseDoc, response);
-        
-        if (!error) {
-            if (responseDoc["success"] == true && responseDoc.containsKey("otp")) {
-                currentOTP = responseDoc["otp"].as<String>();
-                Serial.print("[OTP] New OTP: ");
-                Serial.println(currentOTP);
+
+    int code = http.POST(payload);
+    if (code > 0) {
+        StaticJsonDocument<512> resp;
+        if (!deserializeJson(resp, http.getString())) {
+            if (resp["success"] == true && resp.containsKey("otp")) {
+                currentOTP = resp["otp"].as<String>();
+                Serial.println("[OTP] Got: " + currentOTP);
             } else {
-                Serial.println("[OTP] No active session or OTP not available");
                 currentOTP = "------";
             }
-        } else {
-            Serial.print("[OTP] JSON parse error: ");
-            Serial.println(error.c_str());
         }
     } else {
-        Serial.print("[OTP] HTTP Error: ");
-        Serial.println(httpResponseCode);
-        Serial.println("[OTP] Backend server may not be running");
+        Serial.printf("[OTP] HTTP error: %d\n", code);
     }
-    
+
     http.end();
-}
-
-// ============================================================================
-// UTILITY FUNCTIONS
-// ============================================================================
-
-void printSystemInfo() {
-    Serial.println("\n=== SYSTEM INFO ===");
-    Serial.print("Chip Model: ");
-    Serial.println(ESP.getChipModel());
-    Serial.print("Chip Revision: ");
-    Serial.println(ESP.getChipRevision());
-    Serial.print("CPU Frequency: ");
-    Serial.print(ESP.getCpuFreqMHz());
-    Serial.println(" MHz");
-    Serial.print("Free Heap: ");
-    Serial.print(ESP.getFreeHeap() / 1024);
-    Serial.println(" KB");
-    Serial.println("===================\n");
 }

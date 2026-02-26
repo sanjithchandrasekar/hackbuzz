@@ -20,24 +20,25 @@ body {
 }
 
 .dashboard {
-  width: 75%;
-  max-width: 1600px;
+  width: 100%;
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 24px 20px;
+  padding: 40px 20px;
+  min-height: 100vh;
 }
 
 /* Header */
 .dashboard-header {
-  background: rgba(255,255,255,0.03);
+  background: rgba(255, 255, 255, 0.03);
   backdrop-filter: blur(12px);
   border-radius: 20px;
-  border: 1px solid rgba(255,255,255,0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   padding: 24px 28px;
   margin-bottom: 24px;
 
   box-shadow:
-    0 0 0 1px rgba(255,255,255,0.04),
-    0 20px 40px rgba(0,0,0,0.35);
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 20px 40px rgba(0, 0, 0, 0.35);
 }
 
 .header-title h1 {
@@ -73,9 +74,9 @@ body {
 }
 
 .nav-btn {
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.7);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
   padding: 10px 20px;
   border-radius: 12px;
   font-weight: 600;
@@ -84,7 +85,7 @@ body {
 }
 
 .nav-btn:hover {
-  border-color: rgba(255,255,255,0.2);
+  border-color: rgba(255, 255, 255, 0.2);
   transform: translateY(-2px);
 }
 
@@ -142,6 +143,7 @@ body {
 .section-field {
   grid-column: span 1;
 }
+
 .form-row {
   display: grid;
   gap: 16px;
@@ -186,17 +188,19 @@ body {
 }
 
 .form-input {
-  background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 14px;
   color: white;
   transition: all 0.2s ease;
 }
+
 select option {
   background: #0b0f1a;
   color: white;
 }
+
 .form-input:focus {
   border-color: #00bfff;
   box-shadow: 0 0 0 2px rgba(0, 191, 255, 0.2);

@@ -755,3 +755,62 @@
         margin-top: 8px;
     }
 }
+
+/* Inline Dashboard Error Handling */
+.dashboard-inline-error {
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.2);
+    padding: 12px 20px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #ef4444;
+}
+
+.error-icon {
+    font-size: 18px;
+}
+
+.error-msg {
+    flex: 1;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.retry-small {
+    background: #ef4444;
+    color: white;
+    border: none;
+    padding: 6px 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.retry-small:hover {
+    background: #dc2626;
+    transform: scale(1.05);
+}
+
+.empty-courses {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 60px 20px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px dashed rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    color: #94a3b8;
+}
+
+.empty-courses p {
+    margin: 5px 0;
+}
+
+.empty-courses .hint {
+    font-size: 13px;
+    opacity: 0.7;
+}

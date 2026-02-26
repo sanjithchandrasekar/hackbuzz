@@ -3,8 +3,34 @@ import React, { useState, useEffect } from 'react';
 import './FacultyDashboard.css';
 import API_BASE from '../config/api';
 
+// Course code to display name mapping
+const CODE_TO_NAME = {
+    'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
+    'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
+    'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
+    'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
+    'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
+    // Year III
+    'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
+    'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
+    'CS508': 'PROJ', 'CS509': 'EVS', 'CS510': 'CT Viva Test',
+    // Year IV
+    'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
+};
+
 const getShortName = (name) => {
-    const n = name ? name.toUpperCase() : '';
+    let n = name ? name.toUpperCase().trim() : '';
+    // Force FSD to always use CS304 as course code
+    if (n === 'FSD' || n === 'CS302') n = 'CS304';
+
+    // First check direct course code match (e.g., "CS312" → "DMP")
+    if (CODE_TO_NAME[n]) return CODE_TO_NAME[n];
+
+    // Check if name contains a course code
+    for (const [code, displayName] of Object.entries(CODE_TO_NAME)) {
+        if (n.includes(code)) return displayName;
+    }
+
     if (n.includes('LAB')) {
         if (n.includes('DATA') || n.includes('DATABASE') || n.includes('DBMS')) return 'DBMS LAB';
         if (n.includes('FULL') || n.includes('FSD')) return 'FSD LAB';
@@ -14,7 +40,7 @@ const getShortName = (name) => {
     }
 
     // Specific subjects first
-    if (n.includes('DIGITAL') || n.includes('MINING') || n.includes('DMP')) return 'DMP';
+    if (n.includes('DIGITAL') || n.includes('MINING') || n.includes('DMP') || n.includes('WAREHOUSE')) return 'DMP';
     if (n.includes('FULL') || n.includes('FSD')) return 'FSD';
 
     // Broad checks
@@ -26,9 +52,8 @@ const getShortName = (name) => {
     // PST vs SPD
     if (n.includes('TRAINING') || n.includes('PST')) return 'PST - I';
     if (n.includes('DEVELOPMENT') || n.includes('SPD')) return 'SPD';
-    // MP vs DMP
-    if (n.includes('DIGITAL') || n.includes('MINING') || n.includes('DMP')) return 'DMP';
-    if (n.includes('MICRO') || n.includes('MP')) return 'MP';
+    // MP - Use exact match or MICRO to avoid matching DMP
+    if (n.includes('MICRO') || n === 'MP') return 'MP';
     if (n.includes('COUNS')) return 'COUNS';
     if (n.includes('LIB')) return 'LIB';
     // Year IV
@@ -54,6 +79,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     const [fetched, setFetched] = useState(false);
     const [error, setError] = useState('');
     const [serverOffset, setServerOffset] = useState(0);
+    const [proxyAlerts, setProxyAlerts] = useState([]); // proxy fraud alerts
 
     // Sync with server time for accurate countdowns
     useEffect(() => {
@@ -148,53 +174,31 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     }, []);
 
     // OTP Countdown Timer (Synced with Server + Fallback)
-    // Session stays active until Stop Session is clicked
     useEffect(() => {
-        if (!sessionActive) return;
-
-        // 1. Precise Server Sync (Preferred)
         if (otpExpiry) {
-            const updateTimer = () => {
+            const interval = setInterval(() => {
                 const now = Date.now() + serverOffset;
                 const remaining = Math.max(0, Math.ceil((otpExpiry - now) / 1000));
                 setOtpTimer(remaining);
-                // Don't clear OTP - session stays active for manual marking
-            };
 
-            updateTimer();
-            const interval = setInterval(updateTimer, 100);
+                if (remaining <= 0) {
+                    clearInterval(interval);
+                    setOtp(null);
+                    setOtpExpiry(null);
+                }
+            }, 200);
+
             return () => clearInterval(interval);
         }
+    }, [otpExpiry, serverOffset]);
 
-        // 2. Client-side Fallback (If backend not restarted)
-        else if (otpTimer > 0) {
-            const interval = setInterval(() => {
-                setOtpTimer((prev) => Math.max(0, prev - 1));
-            }, 1000);
-            return () => clearInterval(interval);
-        }
-    }, [sessionActive, otpExpiry, otpTimer, serverOffset]);
-
-    // Live Polling - Fast refresh for real-time online status
-    useEffect(() => {
-        // Poll every 2 seconds for real-time online/offline updates
-        const pollInterval = setInterval(() => {
-            if (fetched) {
-                handleFetch(true); // Silent update
-            }
-        }, 2000);
-
-        return () => clearInterval(pollInterval);
-    }, [fetched, subject, year, dept, section]);
-
-    // Fetch subjects dynamically based on Year/Dept/Section
+    // Auto-suggest subject based on timetable
     useEffect(() => {
         const timer = setTimeout(async () => {
-            if (year && dept && section) {
+            if (year && section) {
                 try {
-                    const q = new URLSearchParams({ year, department: dept, section });
-
-                    const res = await fetch(`${API_BASE}/faculty/subjects?${q}`);
+                    const params = new URLSearchParams({ year, department: dept || 'CSE', section });
+                    const res = await fetch(`${API_BASE}/faculty/subjects?${params}`);
                     const data = await res.json();
 
                     if (data.success) {
@@ -345,7 +349,9 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 setOtpExpiry(null);
                 setOtpTimer(0);
                 setSessionActive(false); // Session ended
-                handleFetch(true); // Refresh student list
+                // Clear all data - reset students list and mark all as AB
+                setStudents([]);
+                setFetched(false);
             } else {
                 alert(data.error);
             }
@@ -353,19 +359,77 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
     };
 
     const handleManualAttendance = async (rollNo, isChecked) => {
-        if (!isChecked) return; // Currently only supporting marking as present
-        if (!sessionActive) {
-            alert('No active session. Please generate OTP first.');
+        if (!subject) {
+            alert('Please select a Subject first.');
             return;
         }
-        if (!window.confirm(`Mark ${rollNo} as Present manually?`)) return;
+        if (!sessionActive) {
+            alert('No active session. Generate OTP first to mark attendance.');
+            return;
+        }
+        if (isChecked) {
+            if (!window.confirm(`Mark ${rollNo} as Present manually?`)) return;
+            try {
+                const res = await fetch(`${API_BASE}/attendance/manual-mark`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        studentId: rollNo,
+                        otp: otp,
+                        courseId: subject,
+                        year: year,
+                        department: dept,
+                        section: section
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    handleFetch(true); // Silent refresh
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (e) {
+                alert(e.message || 'Connection Error to Mark Attendance');
+            }
+        } else {
+            if (!window.confirm(`Unmark (set absent) for ${rollNo}?`)) return;
+            try {
+                const res = await fetch(`${API_BASE}/attendance/manual-unmark`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        studentId: rollNo,
+                        otp: otp,
+                        courseId: subject,
+                        year: year,
+                        department: dept,
+                        section: section
+                    })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    handleFetch(true); // Silent refresh
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (e) {
+                alert(e.message || 'Connection Error to Unmark Attendance');
+            }
+        }
+    };
 
+    // Unmark all students' attendance for the current session
+    const handleUnmarkAll = async () => {
+        if (!subject) {
+            alert('Please select a Subject first.');
+            return;
+        }
+        if (!window.confirm('Unmark (set absent) for ALL students in this session?')) return;
         try {
-            const res = await fetch(`${API_BASE}/attendance/manual-mark`, {
+            const res = await fetch(`${API_BASE}/attendance/manual-unmark-all`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    studentId: rollNo,
                     otp: otp,
                     courseId: subject,
                     year: year,
@@ -380,8 +444,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 alert('Error: ' + data.error);
             }
         } catch (e) {
-            console.error(e);
-            alert('Failed to mark manually');
+            alert(e.message || 'Connection Error to Unmark All');
         }
     };
 
@@ -394,67 +457,31 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
         setError('');
 
         try {
-            // Find ALL matching course IDs for the selected subject (Short Name)
-            let targetIds = [];
-            if (subject) {
-                const selectedCourse = allCourses.find(c => c.course_id === subject);
-                if (selectedCourse) {
-                    const shortName = selectedCourse.course_name;
-                    targetIds = allCourses.filter(c => c.course_name === shortName).map(c => c.course_id);
-                } else {
-                    targetIds = [subject];
-                }
-            } else {
-                targetIds = [null];
-            }
+            // Use only the selected course ID - do NOT aggregate multiple course IDs
+            // This prevents double-counting when multiple course_ids map to the same subject name
+            const courseId = subject || null;
 
-            const fetchPromises = targetIds.map(id => {
-                const p = { year, department: dept, section };
-                if (id) p.courseId = id;
-                const q = new URLSearchParams(p);
+            const p = { year, department: dept, section };
+            if (courseId) p.courseId = courseId;
+            const q = new URLSearchParams(p);
 
-                return fetch(`${API_BASE}/faculty/class-data?${q}`).then(r => r.json());
-            });
+            const res = await fetch(`${API_BASE}/faculty/class-data?${q}`);
+            const data = await res.json();
 
-            const results = await Promise.all(fetchPromises);
-            let mergedMap = {};
-            let success = false;
-
-            results.forEach(data => {
-                if (data.success) {
-                    success = true;
-                    (data.students || []).forEach(s => {
-                        if (!mergedMap[s.rollNo]) {
-                            mergedMap[s.rollNo] = {
-                                ...s,
-                                attended: 0,
-                                total: 0,
-                                percentage: null
-                            };
-                        }
-                        if (s.total !== undefined && s.total !== null) {
-                            mergedMap[s.rollNo].total += Number(s.total) || 0;
-                            mergedMap[s.rollNo].attended += Number(s.attended) || 0;
-                        }
-                    });
-                } else {
-                    setError(data.error);
-                }
-            });
-
-            if (success) {
-                const finalStudents = Object.values(mergedMap).map(s => {
+            if (data.success) {
+                const finalStudents = (data.students || []).map(s => {
                     const total = Number(s.total) || 0;
                     const attended = Number(s.attended) || 0;
-                    if (total > 0) {
-                        const pct = ((attended / total) * 100).toFixed(2);
-                        return { ...s, total, attended, percentage: pct };
-                    } else {
-                        return { ...s, total, attended, percentage: subject ? '0.00' : null };
-                    }
+                    // Always recalculate percentage on the client-side for consistency.
+                    // This ensures that the data displayed is always derived from the raw counts.
+                    const percentage = total > 0 ? ((attended / total) * 100).toFixed(2) : '0.00';
+
+                    return { ...s, total, attended, percentage };
                 });
                 setStudents(finalStudents.sort((a, b) => a.rollNo.localeCompare(b.rollNo)));
                 setFetched(true);
+            } else {
+                setError(data.error);
             }
         } catch (e) {
             console.error(e);
@@ -463,6 +490,37 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
             setLoading(false);
         }
     };
+
+    // Auto-refresh student list and proxy alerts while session is active
+    useEffect(() => {
+        let pollTimer;
+        if (sessionActive && fetched) {
+            pollTimer = setInterval(() => {
+                handleFetch(true); // Silent refresh
+                // Also poll for proxy alerts
+                if (subject && section) {
+                    fetch(`${API_BASE}/faculty/proxy-alerts?courseId=${encodeURIComponent(subject)}&section=${encodeURIComponent(section)}`)
+                        .then(r => r.json())
+                        .then(d => { if (d.success) setProxyAlerts(d.alerts || []); })
+                        .catch(() => { });
+                }
+            }, 3000); // Poll every 3 seconds
+        }
+        return () => {
+            if (pollTimer) clearInterval(pollTimer);
+        };
+    }, [sessionActive, fetched, year, dept, section, subject]);
+
+    // Immediately fetch proxy alerts whenever subject/section is known (not just on poll)
+    useEffect(() => {
+        if (subject && section) {
+            fetch(`${API_BASE}/faculty/proxy-alerts?courseId=${encodeURIComponent(subject)}&section=${encodeURIComponent(section)}`)
+                .then(r => r.json())
+                .then(d => { if (d.success) setProxyAlerts(d.alerts || []); })
+                .catch(() => { });
+        }
+    }, [subject, section]);
+
 
     const getRiskClass = (p) => {
         if (p === null || p === undefined) return '';
@@ -527,19 +585,47 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                 <div className="fd-controls">
                     <div className="control-group">
                         <label>Period</label>
-                        <input type="number" min="1" max="8" value={period} onChange={e => setPeriod(e.target.value)} />
-                    </div>
+                        <div className="subject-select">
+                            <select value={period} onChange={e => setPeriod(e.target.value)}>
+                                <option value="">-- Select Period --</option>
+                                {[1,2,3,4,5,6,7].map(p => (
+                                    <option key={p} value={p}>{p}</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>                    
                     <div className="control-group">
                         <label>Year</label>
-                        <input type="text" value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. II" />
+                        <div className="subject-select">
+                            <select value={year} onChange={e => setYear(e.target.value)}>
+                                <option value="">-- Select Year --</option>
+                                {['I','II','III','IV'].map(y => (
+                                    <option key={y} value={y}>{y}</option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
                     <div className="control-group">
-                        <label>Dept</label>
-                        <input type="text" value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. CSE" />
+                        <label>Department</label>
+                        <div className="subject-select">
+                            <select value={dept} onChange={e => setDept(e.target.value)}>
+                                <option value="">-- Select Department --</option>
+                                {['CSE','IT','EEE','ECE'].map(d => (
+                                    <option key={d} value={d}>{d}</option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
                     <div className="control-group">
                         <label>Section</label>
-                        <input type="text" value={section} onChange={e => setSection(e.target.value)} placeholder="e.g. E" />
+                        <div className="subject-select">
+                            <select value={section} onChange={e => setSection(e.target.value)}>
+                                <option value="">-- Select Section --</option>
+                                {['A','B','C','D','E','F'].map(s => (
+                                    <option key={s} value={s}>{s}</option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
                     <div className="control-group">
                         <label>Subject</label>
@@ -559,7 +645,7 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
                         Download Overall Report
                     </button>
                     <button onClick={() => handleDownload('hourly')} className="fetch-btn small-btn" disabled={!subject} title={!subject ? "Select a Subject first" : ""}>
-                        Download Hourly Report
+                        Download Session Report
                     </button>
                 </div>
 
@@ -656,108 +742,254 @@ const FacultyDashboard = ({ faculty, onLogout }) => {
 
             <div className="fd-content">
                 {error && <div className="error-msg" style={{ padding: 20, color: '#f87171' }}>{error}</div>}
+
+                {/* ── FORMAL INCIDENT REPORT PANEL — always visible when alerts exist ── */}
+                {proxyAlerts.length > 0 && (() => {
+                    const reportDate = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' });
+                    const reportTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+                    return (
+                        <div style={{
+                            background: '#0f1117',
+                            border: '1px solid #374151',
+                            borderTop: '4px solid #dc2626',
+                            borderRadius: 4,
+                            marginBottom: 24,
+                            fontFamily: "'Arial', sans-serif",
+                            boxShadow: '0 4px 24px rgba(0,0,0,0.4)'
+                        }}>
+                            {/* Header */}
+                            <div style={{
+                                display: 'flex', alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '14px 20px',
+                                borderBottom: '1px solid #1f2937',
+                                background: '#111827'
+                            }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                    <div style={{
+                                        width: 36, height: 36, borderRadius: '50%',
+                                        background: 'rgba(220,38,38,0.12)',
+                                        border: '2px solid #dc2626',
+                                        display: 'flex', alignItems: 'center',
+                                        justifyContent: 'center', fontSize: 16, flexShrink: 0
+                                    }}>🛡️</div>
+                                    <div>
+                                        <div style={{
+                                            color: '#dc2626', fontSize: 12,
+                                            fontWeight: 700, letterSpacing: 1.5,
+                                            textTransform: 'uppercase'
+                                        }}>Proxy Attendance — Incident Report</div>
+                                        <div style={{ color: '#6b7280', fontSize: 10, marginTop: 1 }}>
+                                            System-generated · Attendance Management System
+                                        </div>
+                                    </div>
+                                </div>
+                                <div style={{ textAlign: 'right' }}>
+                                    <div style={{ color: '#6b7280', fontSize: 9, textTransform: 'uppercase', letterSpacing: 1 }}>Report Time</div>
+                                    <div style={{ color: '#94a3b8', fontSize: 11 }}>{reportDate}</div>
+                                    <div style={{ color: '#94a3b8', fontSize: 11 }}>{reportTime}</div>
+                                </div>
+                            </div>
+
+                            {/* Summary Bar */}
+                            <div style={{ display: 'flex', borderBottom: '1px solid #1f2937' }}>
+                                {[
+                                    ['Total Incidents', proxyAlerts.length],
+                                    ['Flagged Students', proxyAlerts.reduce((acc, a) => acc + (a.students?.length || 0), 0)],
+                                    ['Status', 'UNDER REVIEW'],
+                                ].map(([label, value], i) => (
+                                    <div key={i} style={{
+                                        flex: 1, padding: '10px 16px',
+                                        borderRight: i < 2 ? '1px solid #1f2937' : 'none',
+                                        textAlign: 'center'
+                                    }}>
+                                        <div style={{ color: '#6b7280', fontSize: 9, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 2 }}>{label}</div>
+                                        <div style={{
+                                            color: i === 2 ? '#f59e0b' : '#f87171',
+                                            fontSize: i === 2 ? 11 : 18,
+                                            fontWeight: 700, letterSpacing: i === 2 ? 1 : 0
+                                        }}>{value}</div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Per-Incident Detail */}
+                            <div style={{ padding: '12px 16px' }}>
+                                <div style={{
+                                    color: '#6b7280', fontSize: 9,
+                                    textTransform: 'uppercase', letterSpacing: 1,
+                                    marginBottom: 10, paddingBottom: 6,
+                                    borderBottom: '1px solid #1f2937'
+                                }}>Incident Details</div>
+
+                                {proxyAlerts.map((alert, i) => (
+                                    <div key={i} style={{
+                                        border: '1px solid #1f2937',
+                                        borderLeft: '3px solid #dc2626',
+                                        borderRadius: '0 4px 4px 0',
+                                        marginBottom: 10, overflow: 'hidden'
+                                    }}>
+                                        <div style={{
+                                            background: '#111827',
+                                            padding: '7px 12px',
+                                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                                            borderBottom: '1px solid #1f2937'
+                                        }}>
+                                            <span style={{ color: '#f87171', fontSize: 10, fontWeight: 700, letterSpacing: 1 }}>
+                                                INCIDENT #{String(i + 1).padStart(2, '0')} — SESSION {alert.sessionId}
+                                            </span>
+                                            <span style={{ color: '#6b7280', fontSize: 10 }}>
+                                                {alert.courseId} · Section {alert.section}
+                                            </span>
+                                        </div>
+                                        {(alert.students || []).map((st, j) => (
+                                            <div key={j} style={{
+                                                display: 'flex', alignItems: 'center', gap: 12,
+                                                padding: '8px 12px',
+                                                borderBottom: j < alert.students.length - 1 ? '1px solid #1f2937' : 'none',
+                                                background: j % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)'
+                                            }}>
+                                                <div style={{ width: 6, height: 6, borderRadius: '50%', background: '#dc2626', flexShrink: 0 }} />
+                                                <div style={{ flex: 1 }}>
+                                                    <span style={{ color: '#e2e8f0', fontSize: 12, fontWeight: 600 }}>{st.studentId}</span>
+                                                    <span style={{ color: '#6b7280', fontSize: 11, marginLeft: 8 }}>{st.name}</span>
+                                                </div>
+                                                <div style={{ color: '#6b7280', fontSize: 10, fontFamily: 'monospace' }}>
+                                                    {new Date(st.markedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}
+                                                </div>
+                                                <div style={{
+                                                    background: 'rgba(220,38,38,0.12)',
+                                                    border: '1px solid rgba(220,38,38,0.3)',
+                                                    borderRadius: 3, padding: '2px 7px',
+                                                    color: '#f87171', fontSize: 9,
+                                                    letterSpacing: 1, fontWeight: 700
+                                                }}>FLAGGED</div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ))}
+
+                                {/* Advisory Footer */}
+                                <div style={{
+                                    marginTop: 12, padding: '10px 14px',
+                                    background: 'rgba(220,38,38,0.04)',
+                                    border: '1px solid rgba(220,38,38,0.2)',
+                                    borderRadius: 4,
+                                    color: '#6b7280', fontSize: 10, lineHeight: 1.6
+                                }}>
+                                    <strong style={{ color: '#fca5a5', letterSpacing: 0.5 }}>FACULTY ADVISORY:</strong> The above students have been flagged for submitting attendance OTP from the same
+                                    device within the same session. Their records are marked "Under Review". Kindly take appropriate action
+                                    as per the institution's attendance policy.
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })()}
+
                 {fetched && students.length === 0 && (
                     <div className="no-data">No students found matching your filters.</div>
                 )}
                 {students.length > 0 && (
-                    <div className="table-responsive">
-                        <table className="student-table">
-                            <thead>
-                                <tr>
-                                    <th>Roll No</th>
-                                    <th>Name</th>
-                                    <th>Attendance %</th>
-                                    <th>Sessions (Att/Tot)</th>
-                                    <th>Status</th>
-                                    <th>Availability</th>
-                                    <th>Proximity</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {students.map((s) => {
-                                    const risk = getRiskClass(s.percentage);
-                                    return (
-                                        <tr key={s.rollNo}>
-                                            <td style={{ fontWeight: 600 }}>{s.rollNo}</td>
-                                            <td>{s.name}</td>
-                                            <td className={risk}>
-                                                {s.percentage !== null ? `${Number(s.percentage).toFixed(1)}%` : 'N/A'}
-                                            </td>
-                                            <td style={{ color: '#94a3b8' }}>
-                                                {s.attended} / {s.total}
-                                            </td>
-                                            <td style={{ textAlign: 'center' }}>
-                                                {s.justCheckedIn ? (
-                                                    <span style={{
-                                                        color: '#22c55e',
-                                                        fontWeight: 700,
-                                                        fontSize: '16px',
-                                                        textShadow: '0 0 8px rgba(34, 197, 94, 0.5)'
-                                                    }}>P</span>
-                                                ) : (
-                                                    <span style={{
-                                                        color: '#ef4444',
-                                                        fontWeight: 700,
-                                                        fontSize: '14px'
-                                                    }}>AB</span>
-                                                )}
-                                            </td>
-                                            <td style={{ textAlign: 'center' }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                                                    {otp && (
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={!!s.justCheckedIn}
-                                                            onChange={(e) => handleManualAttendance(s.rollNo, e.target.checked)}
-                                                            style={{ width: '18px', height: '18px', cursor: 'pointer' }}
-                                                            title="Manually mark present"
-                                                        />
-                                                    )}
-                                                    {s.isOnline ? (
+                    <div>
+                        <div className="table-responsive">
+                            <table className="student-table">
+                                <thead>
+                                    <tr>
+                                        <th>Roll No</th>
+                                        <th>Name</th>
+                                        <th>Attendance %</th>
+                                        <th>Sessions (Att/Tot)</th>
+                                        <th>Status</th>
+                                        <th>Availability</th>
+                                        <th>Proximity</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {students.map((s) => {
+                                        const risk = getRiskClass(s.percentage);
+                                        return (
+                                            <tr key={s.rollNo}>
+                                                <td style={{ fontWeight: 600 }}>{s.rollNo}</td>
+                                                <td>{s.name}</td>
+                                                <td className={risk}>
+                                                    {s.percentage !== null ? `${Number(s.percentage).toFixed(1)}%` : 'N/A'}
+                                                </td>
+                                                <td style={{ color: '#94a3b8' }}>
+                                                    {s.attended} / {s.total}
+                                                </td>
+                                                <td style={{ textAlign: 'center' }}>
+                                                    {s.justCheckedIn ? (
                                                         <span style={{
                                                             color: '#22c55e',
                                                             fontWeight: 700,
-                                                            fontSize: '14px',
-                                                            textShadow: '0 0 8px rgba(34, 197, 94, 0.6)',
-                                                            display: 'flex',
-                                                            alignItems: 'center',
-                                                            gap: '4px'
-                                                        }}>
-                                                            <span style={{
-                                                                width: '8px',
-                                                                height: '8px',
-                                                                borderRadius: '50%',
-                                                                backgroundColor: '#22c55e',
-                                                                boxShadow: '0 0 8px #22c55e',
-                                                                animation: 'pulse 1s infinite'
-                                                            }}></span>
-                                                            ONLINE
-                                                        </span>
+                                                            fontSize: '16px',
+                                                            textShadow: '0 0 8px rgba(34, 197, 94, 0.5)'
+                                                        }}>P</span>
                                                     ) : (
                                                         <span style={{
                                                             color: '#ef4444',
-                                                            fontWeight: 600,
-                                                            fontSize: '13px'
-                                                        }}>
-                                                            OFFLINE
-                                                        </span>
+                                                            fontWeight: 700,
+                                                            fontSize: '14px'
+                                                        }}>AB</span>
                                                     )}
-                                                </div>
-                                            </td>
-                                            <td>
-                                                {s.isOnline ? (
-                                                    <span className={`badge badge-prox ${s.proximity === 'Front' ? 'prox-front' : 'prox-back'}`}>
-                                                        {s.proximity || 'Unknown'}
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-muted" style={{ fontSize: '12px' }}>Inactive</span>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
+                                                </td>
+                                                <td style={{ textAlign: 'center' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                                                        {subject && sessionActive && (
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={!!s.justCheckedIn}
+                                                                onChange={(e) => handleManualAttendance(s.rollNo, e.target.checked)}
+                                                                style={{ width: '18px', height: '18px', cursor: 'pointer' }}
+                                                                title="Manually mark present"
+                                                            />
+                                                        )}
+                                                        {s.isOnline ? (
+                                                            <span style={{
+                                                                color: '#22c55e',
+                                                                fontWeight: 700,
+                                                                fontSize: '14px',
+                                                                textShadow: '0 0 8px rgba(34, 197, 94, 0.6)',
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                gap: '4px'
+                                                            }}>
+                                                                <span style={{
+                                                                    width: '8px',
+                                                                    height: '8px',
+                                                                    borderRadius: '50%',
+                                                                    backgroundColor: '#22c55e',
+                                                                    boxShadow: '0 0 8px #22c55e',
+                                                                    animation: 'pulse 1s infinite'
+                                                                }}></span>
+                                                                ONLINE
+                                                            </span>
+                                                        ) : (
+                                                            <span style={{
+                                                                color: '#ef4444',
+                                                                fontWeight: 600,
+                                                                fontSize: '13px'
+                                                            }}>
+                                                                OFFLINE
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td>
+                                                    {s.isOnline ? (
+                                                        <span className={`badge badge-prox ${s.proximity === 'Front' ? 'prox-front' : 'prox-back'}`}>
+                                                            {s.proximity || 'Unknown'}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-muted" style={{ fontSize: '12px' }}>Inactive</span>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 )}
                 {!fetched && !loading && students.length === 0 && (

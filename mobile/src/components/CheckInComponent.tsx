@@ -20,6 +20,15 @@ const MAX_BEACON_DISTANCE = 15;
 
 const CheckInComponent = ({ studentId, sessionId, targetBeaconUuid, targetMajor, targetMinor, qrCodeHash, onCheckInSuccess, onCheckInError }) => {
     const [isScanning, setIsScanning] = useState(false);
+    // TODO: Replace with actual session/course info from props or API if available
+    const [sessionDetails, setSessionDetails] = useState({ courseName: '', courseId: sessionId });
+
+    useEffect(() => {
+        // If you have courseName as a prop, set it here. Otherwise, fetch from API using sessionId.
+        // Example: setSessionDetails({ courseName: 'DAA', courseId: sessionId });
+        // For now, just show sessionId as code.
+        setSessionDetails({ courseName: '', courseId: sessionId });
+    }, [sessionId]);
     const [beaconDetected, setBeaconDetected] = useState(null);
     const [gpsLocation, setGpsLocation] = useState(null);
     const [biometricVerified, setBiometricVerified] = useState(false);
@@ -166,6 +175,20 @@ const CheckInComponent = ({ studentId, sessionId, targetBeaconUuid, targetMajor,
 
     return (
         <View style={styles.container}>
+            {/* Current Session Details */}
+            <View style={{
+                backgroundColor: '#212121',
+                borderRadius: 14,
+                padding: 16,
+                marginBottom: 18,
+                borderWidth: 1,
+                borderColor: '#00f2fe',
+                alignItems: 'center',
+            }}>
+                <Text style={{ color: '#00f2fe', fontWeight: 'bold', fontSize: 18, marginBottom: 2 }}>Current Session</Text>
+                <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 22 }}>{sessionDetails.courseName || 'Active Class'}</Text>
+                <Text style={{ color: '#b0b0b0', fontSize: 16, marginTop: 2 }}>{sessionDetails.courseId}</Text>
+            </View>
             <View style={styles.header}>
                 <Icon name="account-check" size={40} color="#6200EE" />
                 <Text style={styles.title}>Class Check-In</Text>

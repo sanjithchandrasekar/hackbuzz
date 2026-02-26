@@ -11,6 +11,26 @@ function setCors(res) {
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
 
+// Mirror of the frontend CODE_TO_NAME mapping
+const CODE_TO_NAME = {
+    'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
+    'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
+    'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
+    'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
+    'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
+    'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
+    'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
+    'CS508': 'PROJ', 'CS509': 'EVS',
+    'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
+};
+// Reverse: display name → list of course_ids
+const NAME_TO_CODES = {};
+Object.entries(CODE_TO_NAME).forEach(([code, name]) => {
+    const key = name.toUpperCase().trim();
+    if (!NAME_TO_CODES[key]) NAME_TO_CODES[key] = [];
+    NAME_TO_CODES[key].push(code);
+});
+
 function normalizeSection(section) {
     let norm = (section || '').toUpperCase();
     if (norm.length > 1 && norm.includes('-')) norm = norm.split('-').pop();
@@ -18,28 +38,6 @@ function normalizeSection(section) {
     return norm;
 }
 
-const TIMETABLES_YEAR_II = {
-    'A': { 'Monday-1': 'OS', 'Monday-2': 'CS LAB', 'Monday-3': 'CS LAB', 'Monday-4': 'CS LAB', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'PST - I', 'Tuesday-2': 'PST - I', 'Tuesday-3': 'OS', 'Tuesday-4': 'DAA', 'Tuesday-5': 'PPF LAB', 'Tuesday-6': 'PPF LAB', 'Tuesday-7': 'PPF LAB', 'Wednesday-1': 'DBMS', 'Wednesday-2': 'FSD', 'Wednesday-3': 'PST - I', 'Wednesday-4': 'PST - I', 'Wednesday-5': 'DAA', 'Wednesday-6': 'FSD', 'Wednesday-7': 'DAA', 'Thursday-1': 'PPF', 'Thursday-2': 'DBMS LAB', 'Thursday-3': 'DBMS LAB', 'Thursday-4': 'DBMS LAB', 'Thursday-5': 'OS', 'Thursday-6': 'DBMS', 'Thursday-7': 'FSD', 'Friday-1': 'DAA', 'Friday-2': 'DBMS LAB', 'Friday-3': 'DBMS LAB', 'Friday-4': 'DBMS LAB', 'Friday-5': 'PPF', 'Friday-6': 'OS', 'Friday-7': 'DBMS', 'Saturday-1': 'FSD', 'Saturday-2': 'PPF', 'Saturday-3': 'DBMS', 'Saturday-4': 'DAA', 'Saturday-5': 'MP', 'Saturday-6': 'DMP', 'Saturday-7': 'DMP' },
-    'B': { 'Monday-1': 'DBMS', 'Monday-2': 'DAA', 'Monday-3': 'OS', 'Monday-4': 'PPF', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'DAA', 'Tuesday-2': 'FSD', 'Tuesday-3': 'PST - I', 'Tuesday-4': 'PST - I', 'Tuesday-5': 'DBMS', 'Tuesday-6': 'FSD', 'Tuesday-7': 'PPF', 'Wednesday-1': 'OS', 'Wednesday-2': 'DBMS LAB', 'Wednesday-3': 'DBMS LAB', 'Wednesday-4': 'DBMS LAB', 'Wednesday-5': 'PST - I', 'Wednesday-6': 'PST - I', 'Wednesday-7': 'PST - I', 'Thursday-1': 'FSD', 'Thursday-2': 'OS', 'Thursday-3': 'DBMS', 'Thursday-4': 'OS', 'Thursday-5': 'DBMS LAB', 'Thursday-6': 'DBMS LAB', 'Thursday-7': 'DBMS LAB', 'Friday-1': 'DAA', 'Friday-2': 'CS LAB', 'Friday-3': 'CS LAB', 'Friday-4': 'CS LAB', 'Friday-5': 'PPF LAB', 'Friday-6': 'PPF LAB', 'Friday-7': 'PPF LAB', 'Saturday-1': 'PPF', 'Saturday-2': 'FSD', 'Saturday-3': 'DAA', 'Saturday-4': 'DBMS', 'Saturday-5': 'MP', 'Saturday-6': 'DMP', 'Saturday-7': 'DMP' },
-    'C': { 'Monday-1': 'DAA', 'Monday-2': 'PPF', 'Monday-3': 'OS', 'Monday-4': 'DBMS', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'OS', 'Tuesday-2': 'DBMS LAB', 'Tuesday-3': 'DBMS LAB', 'Tuesday-4': 'DBMS LAB', 'Tuesday-5': 'PST - I', 'Tuesday-6': 'PST - I', 'Tuesday-7': 'DBMS', 'Wednesday-1': 'PST - I', 'Wednesday-2': 'PST - I', 'Wednesday-3': 'DAA', 'Wednesday-4': 'FSD', 'Wednesday-5': 'PPF LAB', 'Wednesday-6': 'PPF LAB', 'Wednesday-7': 'PPF LAB', 'Thursday-1': 'FSD', 'Thursday-2': 'DBMS LAB', 'Thursday-3': 'DBMS LAB', 'Thursday-4': 'DBMS LAB', 'Thursday-5': 'OS', 'Thursday-6': 'DBMS', 'Thursday-7': 'DAA', 'Friday-1': 'OS', 'Friday-2': 'CS LAB', 'Friday-3': 'CS LAB', 'Friday-4': 'CS LAB', 'Friday-5': 'DAA', 'Friday-6': 'FSD', 'Friday-7': 'PPF', 'Saturday-1': 'PPF', 'Saturday-2': 'DAA', 'Saturday-3': 'DBMS', 'Saturday-4': 'FSD', 'Saturday-5': 'MP', 'Saturday-6': 'DMP', 'Saturday-7': 'DMP' },
-    'D': { 'Monday-1': 'FSD', 'Monday-2': 'DBMS LAB', 'Monday-3': 'DBMS LAB', 'Monday-4': 'DBMS LAB', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'PST - I', 'Tuesday-2': 'PST - I', 'Tuesday-3': 'OS', 'Tuesday-4': 'DBMS', 'Tuesday-5': 'DAA', 'Tuesday-6': 'OS', 'Tuesday-7': 'PPF', 'Wednesday-1': 'DAA', 'Wednesday-2': 'OS', 'Wednesday-3': 'PST - I', 'Wednesday-4': 'PST - I', 'Wednesday-5': 'DBMS', 'Wednesday-6': 'DAA', 'Wednesday-7': 'FSD', 'Thursday-1': 'PPF', 'Thursday-2': 'FSD', 'Thursday-3': 'DAA', 'Thursday-4': 'OS', 'Thursday-5': 'CS LAB', 'Thursday-6': 'CS LAB', 'Thursday-7': 'CS LAB', 'Friday-1': 'DBMS', 'Friday-2': 'PPF LAB', 'Friday-3': 'PPF LAB', 'Friday-4': 'PPF LAB', 'Friday-5': 'DBMS LAB', 'Friday-6': 'DBMS LAB', 'Friday-7': 'DBMS LAB', 'Saturday-1': 'PPF', 'Saturday-2': 'DAA', 'Saturday-3': 'FSD', 'Saturday-4': 'DBMS', 'Saturday-5': 'MP', 'Saturday-6': 'DMP', 'Saturday-7': 'DMP' },
-    'E': { 'Monday-1': 'FSD', 'Monday-2': 'DBMS LAB', 'Monday-3': 'DBMS LAB', 'Monday-4': 'DBMS LAB', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'DAA', 'Tuesday-2': 'PPF', 'Tuesday-3': 'PST - I', 'Tuesday-4': 'PST - I', 'Tuesday-5': 'PPF', 'Tuesday-6': 'DBMS', 'Tuesday-7': 'DAA', 'Wednesday-1': 'OS', 'Wednesday-2': 'PPF LAB', 'Wednesday-3': 'PPF LAB', 'Wednesday-4': 'PPF LAB', 'Wednesday-5': 'PST - I', 'Wednesday-6': 'PST - I', 'Wednesday-7': 'OS', 'Thursday-1': 'DBMS', 'Thursday-2': 'CS LAB', 'Thursday-3': 'CS LAB', 'Thursday-4': 'CS LAB', 'Thursday-5': 'OS', 'Thursday-6': 'FSD', 'Thursday-7': 'DAA', 'Friday-1': 'OS', 'Friday-2': 'DAA', 'Friday-3': 'FSD', 'Friday-4': 'DBMS', 'Friday-5': 'DBMS LAB', 'Friday-6': 'DBMS LAB', 'Friday-7': 'DBMS LAB', 'Saturday-1': 'FSD', 'Saturday-2': 'DBMS', 'Saturday-3': 'PPF', 'Saturday-4': 'DAA', 'Saturday-5': 'MP', 'Saturday-6': 'DMP', 'Saturday-7': 'DMP' },
-    'F': { 'Monday-1': 'OS', 'Monday-2': 'CS LAB', 'Monday-3': 'CS LAB', 'Monday-4': 'CS LAB', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'PST - I', 'Tuesday-2': 'PST - I', 'Tuesday-3': 'OS', 'Tuesday-4': 'DAA', 'Tuesday-5': 'PPF LAB', 'Tuesday-6': 'PPF LAB', 'Tuesday-7': 'PPF LAB', 'Wednesday-1': 'DBMS', 'Wednesday-2': 'FSD', 'Wednesday-3': 'PST - I', 'Wednesday-4': 'PST - I', 'Wednesday-5': 'DAA', 'Wednesday-6': 'FSD', 'Wednesday-7': 'DAA', 'Thursday-1': 'PPF', 'Thursday-2': 'DBMS LAB', 'Thursday-3': 'DBMS LAB', 'Thursday-4': 'DBMS LAB', 'Thursday-5': 'OS', 'Thursday-6': 'DBMS', 'Thursday-7': 'FSD', 'Friday-1': 'DAA', 'Friday-2': 'DBMS LAB', 'Friday-3': 'DBMS LAB', 'Friday-4': 'DBMS LAB', 'Friday-5': 'PPF', 'Friday-6': 'OS', 'Friday-7': 'DBMS', 'Saturday-1': 'FSD', 'Saturday-2': 'PPF', 'Saturday-3': 'DBMS', 'Saturday-4': 'DAA', 'Saturday-5': 'MP', 'Saturday-6': 'DMP', 'Saturday-7': 'DMP' }
-};
-
-const TIMETABLES_YEAR_III = {
-    'A': { 'Monday-1': 'CD', 'Monday-2': 'CD', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'Devops', 'Tuesday-2': 'ML', 'Tuesday-3': 'CT Viva', 'Tuesday-4': 'Devops', 'Tuesday-5': 'CD LAB', 'Tuesday-6': 'CD LAB', 'Tuesday-7': 'CD LAB', 'Wednesday-1': 'ML', 'Wednesday-2': 'ML', 'Wednesday-3': 'CD', 'Wednesday-4': 'Devops', 'Wednesday-5': 'PROJ', 'Wednesday-6': 'CT Viva', 'Wednesday-7': 'CT Viva', 'Thursday-1': 'ML', 'Thursday-2': 'CD', 'Thursday-3': 'OE', 'Thursday-4': 'OE', 'Thursday-5': 'ML LAB', 'Thursday-6': 'ML LAB', 'Thursday-7': 'ML LAB', 'Friday-1': 'Devops', 'Friday-2': 'Devops', 'Friday-3': 'ML', 'Friday-4': 'CD', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'CT Viva Test', 'Saturday-1': 'EVS', 'Saturday-2': 'PROJ', 'Saturday-3': 'PROJ', 'Saturday-4': 'PROJ', 'Saturday-5': 'PROJ', 'Saturday-6': 'PROJ', 'Saturday-7': 'PROJ' },
-    'B': { 'Monday-1': 'ML', 'Monday-2': 'Devops', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'CD', 'Tuesday-2': 'CD', 'Tuesday-3': 'Devops', 'Tuesday-4': 'ML', 'Tuesday-5': 'CD LAB', 'Tuesday-6': 'CD LAB', 'Tuesday-7': 'CD LAB', 'Wednesday-1': 'ML', 'Wednesday-2': 'ML', 'Wednesday-3': 'CD', 'Wednesday-4': 'CT Viva', 'Wednesday-5': 'ML LAB', 'Wednesday-6': 'ML LAB', 'Wednesday-7': 'ML LAB', 'Thursday-1': 'Devops', 'Thursday-2': 'ML', 'Thursday-3': 'OE', 'Thursday-4': 'OE', 'Thursday-5': 'PROJ', 'Thursday-6': 'CT Viva', 'Thursday-7': 'CT Viva', 'Friday-1': 'CD', 'Friday-2': 'Devops', 'Friday-3': 'CD', 'Friday-4': 'Devops', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'CT Viva Test', 'Saturday-1': 'EVS', 'Saturday-2': 'PROJ', 'Saturday-3': 'PROJ', 'Saturday-4': 'PROJ', 'Saturday-5': 'PROJ', 'Saturday-6': 'PROJ', 'Saturday-7': 'PROJ' },
-    'C': { 'Monday-1': 'Devops', 'Monday-2': 'CD', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'CD', 'Tuesday-2': 'ML', 'Tuesday-3': 'ML', 'Tuesday-4': 'Devops', 'Tuesday-5': 'CD LAB', 'Tuesday-6': 'CD LAB', 'Tuesday-7': 'CD LAB', 'Wednesday-1': 'Devops', 'Wednesday-2': 'Devops', 'Wednesday-3': 'ML', 'Wednesday-4': 'CD', 'Wednesday-5': 'ML LAB', 'Wednesday-6': 'ML LAB', 'Wednesday-7': 'ML LAB', 'Thursday-1': 'ML', 'Thursday-2': 'CD', 'Thursday-3': 'OE', 'Thursday-4': 'OE', 'Thursday-5': 'PROJ', 'Thursday-6': 'CT Viva', 'Thursday-7': 'CT Viva', 'Friday-1': 'ML', 'Friday-2': 'Devops', 'Friday-3': 'CT Viva', 'Friday-4': 'CD', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'CT Viva Test', 'Saturday-1': 'EVS', 'Saturday-2': 'PROJ', 'Saturday-3': 'PROJ', 'Saturday-4': 'PROJ', 'Saturday-5': 'PROJ', 'Saturday-6': 'PROJ', 'Saturday-7': 'PROJ' },
-    'D': { 'Monday-1': 'ML', 'Monday-2': 'CD', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'SPD', 'Monday-6': 'COUNS', 'Monday-7': 'LIB', 'Tuesday-1': 'CD', 'Tuesday-2': 'ML', 'Tuesday-3': 'Devops', 'Tuesday-4': 'Devops', 'Tuesday-5': 'PROJ', 'Tuesday-6': 'CT Viva', 'Tuesday-7': 'CT Viva', 'Wednesday-1': 'Devops', 'Wednesday-2': 'CT Viva', 'Wednesday-3': 'CD', 'Wednesday-4': 'ML', 'Wednesday-5': 'CD LAB', 'Wednesday-6': 'CD LAB', 'Wednesday-7': 'CD LAB', 'Thursday-1': 'ML', 'Thursday-2': 'ML', 'Thursday-3': 'OE', 'Thursday-4': 'OE', 'Thursday-5': 'ML LAB', 'Thursday-6': 'ML LAB', 'Thursday-7': 'ML LAB', 'Friday-1': 'Devops', 'Friday-2': 'Devops', 'Friday-3': 'CD', 'Friday-4': 'CD', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'CT Viva Test' }
-};
-
-const TIMETABLES_YEAR_IV = {
-    'A': { 'Monday-1': 'SQT', 'Monday-2': 'SQT', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'PROJ', 'Monday-6': 'PROJ', 'Monday-7': 'PROJ', 'Tuesday-1': 'OE', 'Tuesday-2': 'OE', 'Tuesday-3': 'SQT', 'Tuesday-4': 'SQT', 'Tuesday-5': 'PROJ', 'Tuesday-6': 'PROJ', 'Tuesday-7': 'PROJ', 'Wednesday-1': 'SQT', 'Wednesday-2': 'SQT', 'Wednesday-3': 'OE', 'Wednesday-4': 'OE', 'Wednesday-5': 'PROJ', 'Wednesday-6': 'PROJ', 'Wednesday-7': 'PROJ', 'Thursday-1': 'OE', 'Thursday-2': 'OE', 'Thursday-3': 'SQT', 'Thursday-4': 'SQT', 'Thursday-5': 'PROJ', 'Thursday-6': 'PROJ', 'Thursday-7': 'PROJ', 'Friday-1': 'SQT', 'Friday-2': 'SQT', 'Friday-3': 'OE', 'Friday-4': 'OE', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'PROJ', 'Saturday-1': 'PROJ', 'Saturday-2': 'PROJ', 'Saturday-3': 'PROJ', 'Saturday-4': 'PROJ', 'Saturday-5': 'PROJ', 'Saturday-6': 'PROJ', 'Saturday-7': 'PROJ' },
-    'B': { 'Monday-1': 'SQT', 'Monday-2': 'SQT', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'PROJ', 'Monday-6': 'PROJ', 'Monday-7': 'PROJ', 'Tuesday-1': 'OE', 'Tuesday-2': 'OE', 'Tuesday-3': 'SQT', 'Tuesday-4': 'SQT', 'Tuesday-5': 'PROJ', 'Tuesday-6': 'PROJ', 'Tuesday-7': 'PROJ', 'Wednesday-1': 'SQT', 'Wednesday-2': 'SQT', 'Wednesday-3': 'OE', 'Wednesday-4': 'OE', 'Wednesday-5': 'PROJ', 'Wednesday-6': 'PROJ', 'Wednesday-7': 'PROJ', 'Thursday-1': 'OE', 'Thursday-2': 'OE', 'Thursday-3': 'SQT', 'Thursday-4': 'SQT', 'Thursday-5': 'PROJ', 'Thursday-6': 'PROJ', 'Thursday-7': 'PROJ', 'Friday-1': 'SQT', 'Friday-2': 'SQT', 'Friday-3': 'OE', 'Friday-4': 'OE', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'PROJ', 'Saturday-1': 'PROJ', 'Saturday-2': 'PROJ', 'Saturday-3': 'PROJ', 'Saturday-4': 'PROJ', 'Saturday-5': 'PROJ', 'Saturday-6': 'PROJ', 'Saturday-7': 'PROJ' },
-    'C': { 'Monday-1': 'SQT', 'Monday-2': 'SQT', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'PROJ', 'Monday-6': 'PROJ', 'Monday-7': 'PROJ', 'Tuesday-1': 'OE', 'Tuesday-2': 'OE', 'Tuesday-3': 'SQT', 'Tuesday-4': 'SQT', 'Tuesday-5': 'PROJ', 'Tuesday-6': 'PROJ', 'Tuesday-7': 'PROJ', 'Wednesday-1': 'SQT', 'Wednesday-2': 'SQT', 'Wednesday-3': 'OE', 'Wednesday-4': 'OE', 'Wednesday-5': 'PROJ', 'Wednesday-6': 'PROJ', 'Wednesday-7': 'PROJ', 'Thursday-1': 'OE', 'Thursday-2': 'OE', 'Thursday-3': 'SQT', 'Thursday-4': 'SQT', 'Thursday-5': 'PROJ', 'Thursday-6': 'PROJ', 'Thursday-7': 'PROJ', 'Friday-1': 'SQT', 'Friday-2': 'SQT', 'Friday-3': 'OE', 'Friday-4': 'OE', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'PROJ', 'Saturday-1': 'PROJ', 'Saturday-2': 'PROJ', 'Saturday-3': 'PROJ', 'Saturday-4': 'PROJ', 'Saturday-5': 'PROJ', 'Saturday-6': 'PROJ', 'Saturday-7': 'PROJ' },
-    'D': { 'Monday-1': 'SQT', 'Monday-2': 'SQT', 'Monday-3': 'OE', 'Monday-4': 'OE', 'Monday-5': 'PROJ', 'Monday-6': 'PROJ', 'Monday-7': 'PROJ', 'Tuesday-1': 'OE', 'Tuesday-2': 'OE', 'Tuesday-3': 'SQT', 'Tuesday-4': 'SQT', 'Tuesday-5': 'PROJ', 'Tuesday-6': 'PROJ', 'Tuesday-7': 'PROJ', 'Wednesday-1': 'SQT', 'Wednesday-2': 'SQT', 'Wednesday-3': 'OE', 'Wednesday-4': 'OE', 'Wednesday-5': 'PROJ', 'Wednesday-6': 'PROJ', 'Wednesday-7': 'PROJ', 'Thursday-1': 'OE', 'Thursday-2': 'OE', 'Thursday-3': 'SQT', 'Thursday-4': 'SQT', 'Thursday-5': 'PROJ', 'Thursday-6': 'PROJ', 'Thursday-7': 'PROJ', 'Friday-1': 'SQT', 'Friday-2': 'SQT', 'Friday-3': 'OE', 'Friday-4': 'OE', 'Friday-5': 'PROJ', 'Friday-6': 'PROJ', 'Friday-7': 'PROJ' }
-};
 
 function getSubPath(url) {
     const match = url.match(/\/api\/faculty\/(.+?)(\?|$)/);
@@ -124,41 +122,44 @@ async function handleSubjects(req, res) {
             deptYearRows.forEach(r => addSubject(r.course_id, r.course_name));
         } catch (err) { console.error('Error fetching dept subjects:', err.message); }
 
-        // 4. Hardcoded Fallback
-        let timetable = null;
-        if (yearStr.includes('IV') || yearStr === '4') timetable = TIMETABLES_YEAR_IV[normSection];
-        else if (yearStr.includes('III') || yearStr === '3') timetable = TIMETABLES_YEAR_III[normSection];
-        else if (yearStr.includes('II') || yearStr === '2') timetable = TIMETABLES_YEAR_II[normSection];
+        // 4. Try DATABASE Class Timetables (The new Master source)
+        try {
+            const { rows: ttRows } = await pool.query(
+                `SELECT DISTINCT course_name FROM class_timetables 
+                 WHERE (TRIM(UPPER(academic_year)) = TRIM(UPPER($1)) OR academic_year ILIKE $1)
+                   AND (TRIM(UPPER(section)) = TRIM(UPPER($2)) OR section ILIKE $2)`,
+                [yearStr, normSection]
+            );
 
-        if (timetable) {
-            const uniqueNames = [...new Set(Object.values(timetable))].sort();
+            if (ttRows.length > 0) {
+                const uniqueNames = ttRows.map(r => r.course_name);
 
-            // Dynamic resolution: Check if these names match any existing courses
-            try {
-                const { rows: resolvedCourses } = await pool.query(
-                    'SELECT course_id, course_name FROM courses WHERE UPPER(course_name) = ANY($1::text[]) OR UPPER(course_id) = ANY($1::text[])',
-                    [uniqueNames.map(n => n.toUpperCase())]
-                );
+                // Dynamic resolution: Check if these names match any existing courses
+                try {
+                    const { rows: resolvedCourses } = await pool.query(
+                        'SELECT course_id, course_name FROM courses WHERE UPPER(course_name) = ANY($1::text[]) OR UPPER(course_id) = ANY($1::text[])',
+                        [uniqueNames.map(n => n.toUpperCase())]
+                    );
 
-                const resolvedMap = new Map();
-                resolvedCourses.forEach(c => {
-                    resolvedMap.set(c.course_name.toUpperCase(), c);
-                    resolvedMap.set(c.course_id.toUpperCase(), c);
-                });
+                    const resolvedMap = new Map();
+                    resolvedCourses.forEach(c => {
+                        resolvedMap.set(c.course_name.toUpperCase(), c);
+                        resolvedMap.set(c.course_id.toUpperCase(), c);
+                    });
 
-                uniqueNames.forEach(name => {
-                    const resolved = resolvedMap.get(name.toUpperCase());
-                    if (resolved) {
-                        addSubject(resolved.course_id, resolved.course_name);
-                    } else {
-                        addSubject(name, name);
-                    }
-                });
-            } catch (err) {
-                // If resolution fails, just add raw names
-                uniqueNames.forEach(name => addSubject(name, name));
+                    uniqueNames.forEach(name => {
+                        const resolved = resolvedMap.get(name.toUpperCase());
+                        if (resolved) {
+                            addSubject(resolved.course_id, resolved.course_name);
+                        } else {
+                            addSubject(name, name);
+                        }
+                    });
+                } catch (err) {
+                    uniqueNames.forEach(name => addSubject(name, name));
+                }
             }
-        }
+        } catch (err) { console.error('Error fetching timetable subjects:', err.message); }
 
         const sortedSubjects = Array.from(subjectMap.values()).sort((a, b) =>
             a.course_name.localeCompare(b.course_name)
@@ -176,6 +177,8 @@ async function handleGenerateOtp(req, res) {
     try {
         const { facultyId, year, department, section } = req.body;
         const courseId = req.body.courseId ? req.body.courseId.trim().toUpperCase() : null;
+        // Build class_name from available info so sessions are NOT stored with NULL class_name
+        const className = [year, department, section].filter(Boolean).join(' ');
 
         if (!courseId || !year || !section) {
             return res.status(400).json({ success: false, error: 'courseId, year, and section are required' });
@@ -287,87 +290,128 @@ async function handleClassData(req, res) {
         const yearStr = year.toString().toUpperCase();
         const sectionStr = normalizeSection(section);
 
-        // Auto-enroll any students not yet enrolled (total_sessions stays 0 for new enrollments)
-        if (courseId) {
-            try {
-                await pool.query(
-                    `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                     SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
-                     FROM students
-                     WHERE TRIM(UPPER(year)) = TRIM(UPPER($2))
-                       AND TRIM(UPPER(department)) = TRIM(UPPER($3))
-                       AND TRIM(UPPER(section)) = TRIM(UPPER($4))
-                     ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
-                    [courseId, yearStr, dept, sectionStr]
-                );
-            } catch (syncErr) {
-                console.log('[SYNC] Auto-enroll failed (non-fatal):', syncErr.message);
-            }
-        }
+        console.log(`[CLASS-DATA] Params: year=${yearStr}, dept=${dept}, section=${sectionStr}, courseId=${courseId}`);
 
-        // Ensure active_sessions table exists for online status tracking
+        // Ensure active_sessions table exists
         try {
             await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
                 student_id VARCHAR(50) PRIMARY KEY,
                 proximity VARCHAR(50) DEFAULT 'Unknown',
                 last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )`);
-        } catch (tableErr) {
-            console.log('[TABLE] active_sessions creation warning:', tableErr.message);
+        } catch (tableErr) { /* ignore */ }
+
+        let query, params;
+
+        if (courseId) {
+            const cid_upper = courseId.toUpperCase().trim();
+            // Pre-seed with the direct ID AND all CS codes mapping to this display name
+            // e.g. "FSD" → ["FSD", "CS302", "CS304"] from NAME_TO_CODES
+            const mappedCodes = NAME_TO_CODES[cid_upper] || [];
+            let realCourseIds = [...new Set([cid_upper, ...mappedCodes])];
+
+            // Also expand via enrollment: find any additional course_ids students are enrolled
+            // in under this section that map to this display name
+            try {
+                const { rows: allEnrolled } = await pool.query(
+                    `SELECT DISTINCT 
+                        TRIM(UPPER(se.course_id)) as cid,
+                        UPPER(COALESCE(c.course_name, se.course_id)) as cname
+                     FROM student_enrollment se
+                     JOIN students s ON se.student_id = s.student_id
+                     LEFT JOIN courses c ON UPPER(c.course_id) = UPPER(se.course_id)
+                     WHERE TRIM(UPPER(s.year)) = $1
+                       AND TRIM(UPPER(s.department)) = $2
+                       AND (TRIM(UPPER(s.section)) = $3 OR s.section ILIKE '%' || $3 || '%')`,
+                    [yearStr, dept, sectionStr]
+                );
+
+                const additionalIds = allEnrolled
+                    .filter(r => {
+                        if (realCourseIds.includes(r.cid)) return false;
+                        if (CODE_TO_NAME[r.cid] && CODE_TO_NAME[r.cid].toUpperCase() === cid_upper) return true;
+                        if (r.cname && r.cname.includes(cid_upper)) return true;
+                        return false;
+                    })
+                    .map(r => r.cid);
+
+                realCourseIds = [...new Set([...realCourseIds, ...additionalIds])];
+                console.log(`[CLASS-DATA] allEnrolled count=${allEnrolled.length}, Resolved "${courseId}" → [${realCourseIds.join(', ')}]`);
+            } catch (e) {
+                console.error('[CLASS-DATA] Course resolution failed:', e.message);
+            }
+
+            // STEP 2: Count sessions and attendance using the resolved real course_ids
+            query = `
+                WITH active_sess AS (
+                    SELECT session_id FROM sessions 
+                    WHERE status = 'active'
+                    AND TRIM(UPPER(course_id)) = ANY($5::text[])
+                    AND (TRIM(UPPER(section)) = $3 OR section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || section || '%' OR section IS NULL)
+                    LIMIT 1
+                )
+                SELECT 
+                    s.student_id AS "rollNo",
+                    CONCAT(s.first_name, ' ', s.last_name) AS name,
+                    COALESCE(MAX(se.total_sessions), 0) AS total,
+                    COALESCE(MAX(se.attended_sessions), 0) AS attended,
+                    EXISTS(
+                        SELECT 1 FROM attendance_records AR
+                        WHERE AR.student_id = s.student_id 
+                        AND AR.session_id = (SELECT session_id FROM active_sess)
+                    ) as "justCheckedIn",
+                    CASE WHEN ash.student_id IS NOT NULL 
+                         AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                         THEN true ELSE false END AS "isOnline",
+                    COALESCE(ash.proximity, 'Unknown') AS proximity
+                FROM students s
+                LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
+                LEFT JOIN student_enrollment se ON s.student_id = se.student_id 
+                    AND TRIM(UPPER(se.course_id)) = ANY($5::text[])
+                WHERE TRIM(UPPER(s.year)) = $1
+                  AND TRIM(UPPER(s.department)) = $2
+                  AND (TRIM(UPPER(s.section)) = $3 OR s.section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || s.section || '%')
+                GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
+                ORDER BY s.student_id ASC
+            `;
+            params = [yearStr, dept, sectionStr, courseId, realCourseIds];
+        } else {
+            query = `
+                SELECT 
+                    s.student_id AS "rollNo",
+                    CONCAT(s.first_name, ' ', s.last_name) AS name,
+                    NULL AS percentage,
+                    0 AS total,
+                    0 AS attended,
+                    false AS "justCheckedIn",
+                    CASE WHEN ash.student_id IS NOT NULL 
+                         AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                         THEN true ELSE false END AS "isOnline",
+                    COALESCE(ash.proximity, 'Unknown') AS proximity
+                FROM students s
+                LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
+                WHERE TRIM(UPPER(s.year)) = $1
+                  AND TRIM(UPPER(s.department)) = $2
+                  AND TRIM(UPPER(s.section)) = $3
+                ORDER BY s.student_id ASC
+            `;
+            params = [yearStr, dept, sectionStr];
         }
-
-        const query = courseId ? `
-            SELECT 
-                s.student_id AS "rollNo",
-                CONCAT(s.first_name, ' ', s.last_name) AS name,
-                COALESCE(se.attendance_percentage, 0) AS percentage,
-                COALESCE(se.total_sessions, 0) AS total,
-                COALESCE(se.attended_sessions, 0) AS attended,
-                EXISTS(
-                    SELECT 1 FROM attendance_records AR
-                    JOIN sessions sess ON AR.session_id = sess.session_id
-                    WHERE AR.student_id = s.student_id 
-                    AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
-                    AND sess.status = 'active'
-                ) as "justCheckedIn",
-                CASE WHEN ash.student_id IS NOT NULL 
-                     AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
-                     THEN true ELSE false END AS "isOnline",
-                COALESCE(ash.proximity, 'Unknown') AS proximity
-            FROM students s
-            LEFT JOIN student_enrollment se ON s.student_id = se.student_id
-                AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-            LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
-            WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($2))
-              AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-              AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
-            ORDER BY s.student_id ASC
-        ` : `
-            SELECT 
-                s.student_id AS "rollNo",
-                CONCAT(s.first_name, ' ', s.last_name) AS name,
-                NULL AS percentage,
-                0 AS total,
-                0 AS attended,
-                false AS "justCheckedIn",
-                CASE WHEN ash.student_id IS NOT NULL 
-                     AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
-                     THEN true ELSE false END AS "isOnline",
-                COALESCE(ash.proximity, 'Unknown') AS proximity
-            FROM students s
-            LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
-            WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
-              AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
-              AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
-            ORDER BY s.student_id ASC
-        `;
-
-        const params = courseId ? [courseId, yearStr, dept, sectionStr] : [yearStr, dept, sectionStr];
 
         const result = await pool.query(query, params);
         const rows = result.rows;
 
-        return res.json({ success: true, students: rows });
+        console.log(`[CLASS-DATA] Result: ${rows.length} students, first=${rows[0]?.rollNo} total=${rows[0]?.total} attended=${rows[0]?.attended}`);
+
+        return res.json({
+            success: true,
+            students: rows,
+            debug: {
+                resolvedCourseIds: courseId ? [...new Set([courseId.toUpperCase(), ...(NAME_TO_CODES[courseId.toUpperCase().trim()] || [])])] : [],
+                studentCount: rows.length,
+                params: { yearStr, dept, sectionStr, courseId }
+            }
+        });
     } catch (error) {
         console.error('Faculty class-data error:', error);
         res.status(500).json({ error: error.message });
@@ -451,6 +495,61 @@ async function handleStopSession(req, res) {
     }
 }
 
+async function handleProxyAlerts(req, res) {
+    try {
+        const { courseId, section, sessionId } = req.query;
+
+        let query = `
+            SELECT ar.id, ar.student_id, s.name, ar.session_id,
+                   ar.course_id, ar.marked_at, ar.device_fingerprint, ses.section
+            FROM attendance_records ar
+            LEFT JOIN students s ON s.student_id = ar.student_id
+            LEFT JOIN sessions ses ON ses.session_id = ar.session_id
+            WHERE ar.proxy_flagged = true
+        `;
+        const params = [];
+        if (sessionId) {
+            params.push(sessionId);
+            query += ` AND ar.session_id = $${params.length}::INTEGER`;
+        }
+        if (courseId) {
+            params.push(courseId);
+            query += ` AND UPPER(ar.course_id) = UPPER($${params.length})`;
+        }
+        if (section) {
+            params.push(section);
+            query += ` AND UPPER(ses.section) = UPPER($${params.length})`;
+        }
+        query += ' ORDER BY ar.marked_at DESC';
+
+        const { rows } = await pool.query(query, params);
+
+        // Group by device_fingerprint + session_id
+        const groups = {};
+        for (const r of rows) {
+            const key = `${r.session_id}-${r.device_fingerprint}`;
+            if (!groups[key]) {
+                groups[key] = {
+                    sessionId: r.session_id,
+                    courseId: r.course_id,
+                    section: r.section || section || '',
+                    students: []
+                };
+            }
+            groups[key].students.push({
+                studentId: r.student_id,
+                name: r.name || r.student_id,
+                markedAt: r.marked_at
+            });
+        }
+
+        const alerts = Object.values(groups).filter(g => g.students.length >= 2);
+        res.json({ success: true, alerts, totalFlagged: alerts.reduce((a, g) => a + g.students.length, 0) });
+    } catch (e) {
+        res.json({ success: true, alerts: [], totalFlagged: 0, note: e.message });
+    }
+}
+
 export default async (req, res) => {
     setCors(res);
     if (req.method === 'OPTIONS') return res.status(200).end();
@@ -463,6 +562,7 @@ export default async (req, res) => {
         if (segments[0] === 'restart-otp' && req.method === 'POST') return handleRestartOtp(req, res);
         if (segments[0] === 'stop-session' && req.method === 'POST') return handleStopSession(req, res);
         if (segments[0] === 'class-data') return handleClassData(req, res);
+        if (segments[0] === 'proxy-alerts') return handleProxyAlerts(req, res);
     }
 
     res.status(404).json({ error: 'Faculty endpoint not found', path: segments });

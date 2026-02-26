@@ -73,34 +73,39 @@ async function handleDashboard(req, res, studentId) {
         let courses = [];
         let _dbg = { v: 8 };
 
-        // PRIMARY: Get data directly from student_enrollment (same source as faculty page)
-        // This ensures consistency between student and faculty dashboards
-        // Group by UPPER(course_id) to handle case variations
+        // PRIMARY: Get data directly from student_enrollment - fetch ALL records
+        // Frontend will handle name resolution and merging
         try {
             const coursesResult = await pool.query(`
                 SELECT 
-                    MAX(se.course_id) as course_id,
-                    COALESCE(MAX(c.course_name), MAX(se.course_id)) as course_name,
-                    MAX(COALESCE(se.total_sessions, 0)) as total_sessions,
-                    MAX(COALESCE(se.attended_sessions, 0)) as attended_sessions,
-                    MAX(COALESCE(se.attendance_percentage, 0)) as attendance_percentage
+                    se.course_id,
+                    COALESCE(c.course_name, se.course_id) as course_name,
+                    COALESCE(se.total_sessions, 0) as total_sessions,
+                    COALESCE(se.attended_sessions, 0) as attended_sessions
                 FROM student_enrollment se
-                LEFT JOIN courses c ON UPPER(se.course_id) = UPPER(c.course_id)
+                LEFT JOIN courses c ON UPPER(TRIM(se.course_id)) = UPPER(TRIM(c.course_id))
+                   OR UPPER(TRIM(se.course_id)) = UPPER(TRIM(c.course_name))
                 WHERE se.student_id = $1
-                GROUP BY UPPER(se.course_id)
-                ORDER BY MAX(se.course_id)
+                ORDER BY se.course_id
             `, [studentId]);
 
-            courses = coursesResult.rows.map(row => ({
-                course_id: row.course_id,
-                course_name: row.course_name,
-                total_sessions: Number(row.total_sessions) || 0,
-                attended_sessions: Number(row.attended_sessions) || 0,
-                attendance_percentage: Number(row.attendance_percentage) || 0
-            }));
+            console.log(`[STUDENT-ROUTER] Found ${coursesResult.rows.length} enrollments for ${studentId}`);
+
+            courses = coursesResult.rows.map(row => {
+                const total = Number(row.total_sessions) || 0;
+                const attended = Number(row.attended_sessions) || 0;
+                const pct = total > 0 ? ((attended / total) * 100) : 0;
+                return {
+                    course_id: row.course_id,
+                    course_name: row.course_name,
+                    total_sessions: total,
+                    attended_sessions: attended,
+                    attendance_percentage: Number(pct.toFixed(2))
+                };
+            });
             _dbg.s1 = courses.length;
             _dbg.method = 'enrollment_direct';
-        } catch (e1) { 
+        } catch (e1) {
             _dbg.e1 = e1.message;
         }
 
@@ -108,19 +113,20 @@ async function handleDashboard(req, res, studentId) {
         if (courses.length === 0 && student.year && student.department && student.section) {
             try {
                 const r3 = await pool.query(`
-                    SELECT 
-                        MAX(se.course_id) as course_id,
-                        COALESCE(MAX(c.course_name), MAX(se.course_id)) as course_name,
-                        MAX(COALESCE(se.total_sessions, 0)) as total_sessions,
+                    SELECT DISTINCT ON (se.course_id)
+                        se.course_id,
+                        COALESCE(c.course_name, se.course_id) as course_name,
+                        MAX(COALESCE(se.total_sessions, 0)) OVER (PARTITION BY se.course_id) as total_sessions,
                         0 as attended_sessions,
                         0 as attendance_percentage
                     FROM student_enrollment se
                     JOIN students s2 ON se.student_id = s2.student_id
-                    LEFT JOIN courses c ON UPPER(se.course_id) = UPPER(c.course_id)
+                    LEFT JOIN courses c ON UPPER(TRIM(se.course_id)) = UPPER(TRIM(c.course_id))
+                       OR UPPER(TRIM(se.course_id)) = UPPER(TRIM(c.course_name))
                     WHERE TRIM(UPPER(s2.year)) = TRIM(UPPER($1))
                       AND TRIM(UPPER(s2.department)) = TRIM(UPPER($2))
                       AND TRIM(UPPER(s2.section)) = TRIM(UPPER($3))
-                    GROUP BY UPPER(se.course_id)
+                    ORDER BY se.course_id
                 `, [student.year, student.department, student.section]);
                 courses = r3.rows;
                 _dbg.s3 = courses.length;

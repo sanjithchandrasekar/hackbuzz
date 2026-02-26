@@ -8,13 +8,39 @@ import { Pool } from 'pg';
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false }
+    ssl: { rejectUnauthorized: false },
+    max: 5,  // Reduced pool size for serverless
+    idleTimeoutMillis: 10000,  // Close idle connections after 10s
+    connectionTimeoutMillis: 10000  // Timeout connection attempts after 10s
+});
+
+// Mirror of the code-to-name mapping used across the system
+const CODE_TO_NAME = {
+    'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
+    'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
+    'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
+    'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
+    'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
+    'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
+    'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
+    'CS508': 'PROJ', 'CS509': 'EVS',
+    'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
+};
+
+// Reverse mapping: Display Name -> [Course IDs]
+const NAME_TO_CODES = {};
+Object.entries(CODE_TO_NAME).forEach(([code, name]) => {
+    const key = name.toUpperCase().trim();
+    if (!NAME_TO_CODES[key]) NAME_TO_CODES[key] = [];
+    NAME_TO_CODES[key].push(code);
 });
 
 // In-memory tracking of active students for real-time Faculty Dashboard
 let activeStudents = {};
 
 export default async (req, res) => {
+    console.log(`[EXEC] ${req.method} ${req.url}`);
+
     // Enable CORS
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS,DELETE,PUT');
@@ -44,19 +70,68 @@ export default async (req, res) => {
     req.body = body;
 
     try {
-        const path = req.url.split('?')[0].replace('/api', '');
-        const queryString = req.url.split('?')[1] || '';
-        const queryParams = new URLSearchParams(queryString);
-        // Convert URLSearchParams to object for easier access
-        const params = {};
-        for (const [key, value] of queryParams) {
-            params[key] = value;
+        const urlParts = (req.url || '').split('?');
+        let path = urlParts[0].replace('/api', '') || '/';
+        const params = Object.fromEntries(new URLSearchParams(urlParts[1] || ''));
+
+        // Vercel rewrites: /api/:path+ -> /api?path=:path+
+        if (params.path && (path === '/' || path === '/api')) {
+            path = '/' + (params.path.startsWith('/') ? params.path.slice(1) : params.path);
         }
+
+        console.log(`[ROUTING] Resolved Path: "${path}" | Original Url: "${req.url}"`);
 
         // DEBUG: Log all requests
         if (process.env.DEBUG_REQUESTS === 'true') {
             console.log(`[DEBUG] ${req.method} ${path} | Full URL: ${req.url}`);
         }
+
+        // ============================================================================
+        // DELEGATION - DISPATCH TO SUB-ROUTERS
+        // ============================================================================
+        const prefix = path.split('/')[1]; // faculty, student, admin, etc.
+
+        if (['faculty', 'admin', 'session', 'attendance', 'student'].includes(prefix)) {
+            const du = '/api' + path + (urlParts[1] ? '?' + urlParts[1] : '');
+
+            // SPECIAL CASE: Certain faculty/student routes are handled INLINE below
+            const isInline = (
+                path === '/faculty/class-data' ||
+                path === '/faculty/subjects' ||
+                path === '/faculty/login' ||
+                path === '/student/login' ||
+                path.includes('/dashboard') ||
+                path === '/attendance/active-session'
+            );
+
+            if (!isInline) {
+                req.url = du;
+                console.log(`[DELEGATION] Dispatching to router: ${path}`);
+
+                try {
+                    if (prefix === 'faculty') {
+                        const { default: h } = await import('../lib_routers/faculty-router.js');
+                        return h(req, res);
+                    }
+                    if (prefix === 'admin') {
+                        const { default: h } = await import('../lib_routers/admin-router.js');
+                        return h(req, res);
+                    }
+                    if (prefix === 'session') {
+                        const { default: h } = await import('../lib_routers/session-router.js');
+                        return h(req, res);
+                    }
+                    if (prefix === 'student') {
+                        const { default: h } = await import('../lib_routers/student-router.js');
+                        return h(req, res);
+                    }
+                } catch (e) {
+                    console.error(`[DELEGATION] Failed for ${path}:`, e.message);
+                    return sendJSON({ success: false, error: 'Module error: ' + e.message }, 500);
+                }
+            }
+        }
+
 
         // ============================================================================
         // DEBUG: View request details
@@ -210,8 +285,61 @@ export default async (req, res) => {
         }
 
         // ============================================================================
-        if (path === '/health' || path === '/') {
-            return sendJSON({ success: true, timestamp: new Date().toISOString(), version: 'v3-bulletproof' });
+        // AUTH - UNIFIED LOGIN
+        // ============================================================================
+        if (path === '/auth/unified' && req.method === 'POST') {
+            const { identifier, password } = body;
+            let id = identifier ? identifier.trim() : null;
+
+            if (!id) return sendJSON({ success: false, error: 'Username/ID is required' }, 400);
+
+            try {
+                // 1. Check Admin
+                if (id.toLowerCase() === 'admin' && password === 'admin') {
+                    return sendJSON({ success: true, role: 'admin', user: { name: 'System Admin' } });
+                }
+
+                // 2. Check Faculty Table (Case-Insensitive)
+                const { rows: facultyRows } = await pool.query(
+                    'SELECT * FROM faculty WHERE name ILIKE $1 OR faculty_id = $1',
+                    [id]
+                );
+                if (facultyRows.length > 0) {
+                    return sendJSON({ success: true, role: 'faculty', user: facultyRows[0] });
+                }
+
+                // 3. Check Student Table
+                const rollNo = id.toUpperCase();
+                const { rows: studentRows } = await pool.query(
+                    `SELECT s.*, 
+                     NOT EXISTS(SELECT 1 FROM student_enrollment se WHERE se.student_id = s.student_id AND se.status = 'active') as "isFirstTime"
+                     FROM students s 
+                     WHERE s.student_id = $1`,
+                    [rollNo]
+                );
+                if (studentRows.length > 0) {
+                    const student = studentRows[0];
+                    const fullName = `${student.first_name || ''} ${student.last_name || ''}`.trim();
+                    return sendJSON({
+                        success: true,
+                        role: 'student',
+                        user: {
+                            studentId: student.student_id,
+                            name: fullName,
+                            department: student.department || 'CSE',
+                            year: student.year || 'N/A',
+                            section: student.section || 'A'
+                        },
+                        isFirstTime: student.isFirstTime
+                    });
+                }
+
+                return sendJSON({ success: false, error: 'Unauthorized: User not found' }, 401);
+
+            } catch (err) {
+                console.error('[UNIFIED LOGIN ERROR]:', err);
+                return sendJSON({ success: false, error: 'Server authentication error' }, 500);
+            }
         }
 
         // ============================================================================
@@ -246,6 +374,69 @@ export default async (req, res) => {
             }
         }
 
+        // FIX-COURSES: Update all courses to have proper display names
+        if (path === '/debug/fix-courses' && req.method === 'GET') {
+            try {
+                const CODE_TO_NAME = {
+                    'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
+                    'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
+                    'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
+                    'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
+                    'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
+                    'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
+                    'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
+                    'CS508': 'PROJ', 'CS509': 'EVS', 'CS510': 'CT Viva Test',
+                    'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
+                };
+
+                const fixes = [];
+                for (const [code, name] of Object.entries(CODE_TO_NAME)) {
+                    const result = await pool.query(
+                        'UPDATE courses SET course_name = $2 WHERE course_id = $1',
+                        [code, name]
+                    );
+                    if (result.rowCount > 0) {
+                        fixes.push({ code, name, updated: result.rowCount });
+                    }
+                }
+
+                // Also ensure all these courses exist
+                for (const [code, name] of Object.entries(CODE_TO_NAME)) {
+                    await pool.query(
+                        `INSERT INTO courses (course_id, course_name, department, credits, is_active) 
+                         VALUES ($1, $2, 'CSE', 3, true) 
+                         ON CONFLICT (course_id) DO NOTHING`,
+                        [code, name]
+                    );
+                }
+
+                return sendJSON({ success: true, fixes, message: 'Course names fixed!' });
+            } catch (err) {
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
+        // DEBUG: Check enrollment data for a student
+        if (path === '/debug/student-enrollment' && req.method === 'GET') {
+            const { studentId } = params;
+            if (!studentId) return sendJSON({ error: 'studentId required' }, 400);
+            try {
+                const { rows: enrollments } = await pool.query(
+                    `SELECT se.*, c.course_name as resolved_name 
+                     FROM student_enrollment se 
+                     LEFT JOIN courses c ON se.course_id = c.course_id 
+                     WHERE se.student_id = $1`,
+                    [studentId]
+                );
+                const { rows: sessions } = await pool.query(
+                    'SELECT course_id, section, COUNT(*) as count FROM sessions GROUP BY course_id, section ORDER BY course_id'
+                );
+                return sendJSON({ success: true, enrollments, sessionCounts: sessions });
+            } catch (err) {
+                return sendJSON({ success: false, error: err.message }, 500);
+            }
+        }
+
         // ============================================================================
         // ATTENDANCE ACTIVE SESSION & PROXIMITY TRACKING
         // ============================================================================
@@ -275,7 +466,7 @@ export default async (req, res) => {
                             if (Math.random() < 0.1) {
                                 pool.query(
                                     `DELETE FROM active_sessions 
-                                     WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 10`
+                                     WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 20`
                                 ).catch(err => { });
                             }
                         } catch (err) {
@@ -442,111 +633,138 @@ export default async (req, res) => {
             }
 
             // /student/:studentId/dashboard
-            const match = path.match(/\/student\/([^/]+)\/dashboard/);
-            if (match && match[1]) {
+            const dashboardMatch = path.match(/\/student\/([^/]+)\/dashboard/);
+            if (dashboardMatch && dashboardMatch[1]) {
+                const studentIdRaw = dashboardMatch[1];
+                const studentId = studentIdRaw.trim().toUpperCase();
+
+                console.log(`[DASHBOARD-REQ] Fetching for ${studentId} (Raw: ${studentIdRaw})`);
+
                 try {
-                    const studentId = match[1];
+                    // 1. Fetch student info
                     const { rows: studentRows } = await pool.query(
-                        'SELECT student_id, first_name, last_name, email, department, year, class_name, section FROM students WHERE student_id = $1',
+                        'SELECT student_id, first_name, last_name, email, department, year, class_name, section FROM students WHERE UPPER(student_id) = $1',
                         [studentId]
                     );
 
-                    if (studentRows.length === 0) return sendJSON({ success: false, error: 'Student not found' }, 404);
+                    if (studentRows.length === 0) {
+                        console.warn(`[DASHBOARD-ERROR] Student ${studentId} not found in DB`);
+                        return sendJSON({ success: false, error: `Student profile for ${studentId} not found.` }, 404);
+                    }
 
-                    const student = studentRows[0];
+                    const studentProfile = studentRows[0];
+                    const section = (studentProfile.section || '').trim().toUpperCase();
 
-                    // First, fetch complete timetable to get student's actual courses
+                    // 2. Fetch complete timetable
                     let timetable = {};
-                    let timetableCourses = [];
                     try {
                         const { rows: scheduleRows } = await pool.query(
-                            'SELECT day, period, course_id, course_name FROM student_weekly_schedule WHERE student_id = $1 ORDER BY day, period',
-                            [studentId]
+                            'SELECT day, period, course_name FROM student_weekly_schedule WHERE student_id = $1 ORDER BY day, period',
+                            [studentProfile.student_id]
                         );
                         scheduleRows.forEach(row => {
                             const key = `${row.day}-${row.period}`;
-                            timetable[key] = row.course_name || row.course_id;
-
-                            // Track unique course names for filtering
-                            const courseKey = (row.course_name || row.course_id).toUpperCase();
-                            if (!timetableCourses.includes(courseKey)) {
-                                timetableCourses.push(courseKey);
-                            }
+                            timetable[key] = row.course_name;
                         });
                     } catch (scheduleErr) {
                         console.error('[DASHBOARD] Timetable fetch failed:', scheduleErr.message);
                     }
 
-                    // Construct targeted class name for strict filtering (e.g. "II CSE")
-                    const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
-                    const yearStr = (student.year || '').toString().trim();
-                    const normalizedYear = romanMap[yearStr] || yearStr;
-                    const targetClass = `${normalizedYear} ${student.department}`.trim();
-
-                    // Compute attendance directly from attendance_records, filtered by timetable courses
-                    const { rows: courses } = await pool.query(`
-                        SELECT 
-                            se.course_id,
-                            COALESCE(c.course_name, se.course_id) as course_name,
-                            COALESCE(
-                                (SELECT COUNT(DISTINCT sess.session_id)
-                                 FROM sessions sess
-                                 WHERE UPPER(sess.course_id) = UPPER(se.course_id)
-                                   AND UPPER(sess.class_name) = UPPER($3)
-                                   AND UPPER(sess.section) = UPPER($1)
-                                   AND sess.status != 'cancelled'
-                                ), 0
-                            ) as total_sessions,
-                            COALESCE(
-                                (SELECT COUNT(DISTINCT ar.session_id)
-                                 FROM attendance_records ar
-                                 WHERE ar.student_id = $2 AND UPPER(ar.course_id) = UPPER(se.course_id)
-                                ), 0
-                            ) as attended_sessions
-                        FROM student_enrollment se
-                        LEFT JOIN courses c ON se.course_id = c.course_id
-                        WHERE se.student_id = $2
-                            AND (
-                                UPPER(COALESCE(c.course_name, se.course_id)) = ANY($4::text[])
-                                OR $5::int = 0
+                    // 3. Fetch course attendance metrics
+                    // We join student_enrollment with aggregated counts from sessions and records
+                    const { rows: coursesAgg } = await pool.query(`
+                        WITH student_subjects AS (
+                            SELECT DISTINCT course_id 
+                            FROM student_enrollment 
+                            WHERE student_id = $1
+                        ),
+                        course_sessions AS (
+                            SELECT 
+                                sess.course_id,
+                                COUNT(*)::int as total_count
+                            FROM sessions sess
+                            WHERE (
+                                TRIM(UPPER(sess.section)) = $2
+                                OR sess.section ILIKE '%' || $2 || '%'
+                                OR $2 ILIKE '%' || sess.section || '%'
                             )
-                    `, [student.section, studentId, targetClass, timetableCourses, timetableCourses.length]);
+                            GROUP BY sess.course_id
+                        ),
+                        attended_sessions AS (
+                            SELECT 
+                                sess.course_id,
+                                COUNT(*)::int as attended_count
+                            FROM attendance_records ar
+                            JOIN sessions sess ON ar.session_id = sess.session_id
+                            WHERE ar.student_id = $1 
+                            AND (ar.status = 'present' OR ar.status IS NULL)
+                            GROUP BY sess.course_id
+                        )
+                        SELECT 
+                            ss.course_id as raw_id,
+                            COALESCE(c.course_id, ss.course_id) as resolved_id,
+                            COALESCE(c.course_name, ss.course_id) as resolved_name,
+                            COALESCE(cs.total_count, 0) as total_sessions,
+                            COALESCE(ads.attended_count, 0) as attended_sessions
+                        FROM student_subjects ss
+                        LEFT JOIN courses c ON UPPER(TRIM(ss.course_id)) = UPPER(TRIM(c.course_id))
+                        LEFT JOIN course_sessions cs ON UPPER(TRIM(cs.course_id)) = UPPER(TRIM(ss.course_id))
+                        LEFT JOIN attended_sessions ads ON UPPER(TRIM(ads.course_id)) = UPPER(TRIM(ss.course_id))
+                    `, [studentProfile.student_id, section]);
 
-                    const coursesData = courses.map(c => {
-                        const total = Number(c.total_sessions) || 0;
-                        const attended = Number(c.attended_sessions) || 0;
-                        const pct = total > 0 ? ((attended / total) * 100).toFixed(2) : 0;
+                    // 4. Merge results (in case of duplicate course IDs or names)
+                    const courseMap = {};
+                    coursesAgg.forEach(e => {
+                        const key = (e.resolved_name || e.resolved_id || e.raw_id).toUpperCase();
+                        if (!courseMap[key]) {
+                            courseMap[key] = {
+                                course_id: e.resolved_id || e.raw_id,
+                                course_name: e.resolved_name || e.raw_id,
+                                total_sessions: Number(e.total_sessions) || 0,
+                                attended_sessions: Number(e.attended_sessions) || 0
+                            };
+                        } else {
+                            courseMap[key].total_sessions += Number(e.total_sessions) || 0;
+                            courseMap[key].attended_sessions += Number(e.attended_sessions) || 0;
+                        }
+                    });
+
+                    const coursesData = Object.values(courseMap).map(c => {
+                        const total = c.total_sessions;
+                        const attended = c.attended_sessions;
+                        const pct = total > 0 ? ((attended / total) * 100) : 0;
                         return {
                             ...c,
-                            total_sessions: total,
-                            attended_sessions: attended,
-                            attendance_percentage: Number(pct)
+                            attendance_percentage: parseFloat(pct.toFixed(2))
                         };
                     });
 
                     const totalSessionsNum = coursesData.reduce((sum, c) => sum + c.total_sessions, 0);
                     const attendedSessionsNum = coursesData.reduce((sum, c) => sum + c.attended_sessions, 0);
-                    const overallAttendance = totalSessionsNum > 0 ? ((attendedSessionsNum / totalSessionsNum) * 100).toFixed(2) : 0;
+                    const overallAttendance = totalSessionsNum > 0 ? (attendedSessionsNum / totalSessionsNum * 100) : 0;
 
                     return sendJSON({
                         success: true,
                         student: {
-                            studentId: student.student_id,
-                            name: (student.first_name || '') + ' ' + (student.last_name || ''),
-                            email: student.email,
-                            department: student.department,
-                            year: student.year,
-                            className: student.class_name,
-                            section: student.section
+                            studentId: studentProfile.student_id,
+                            name: `${studentProfile.first_name || ''} ${studentProfile.last_name || ''}`.trim(),
+                            email: studentProfile.email,
+                            department: studentProfile.department,
+                            year: studentProfile.year,
+                            className: studentProfile.class_name,
+                            section: studentProfile.section,
+                            rollNumber: studentProfile.student_id
                         },
-                        overallAttendance: parseFloat(overallAttendance),
+                        overallAttendance: parseFloat(overallAttendance.toFixed(2)),
                         courses: coursesData,
                         timetable: timetable
                     });
                 } catch (e) {
-                    return sendJSON({ success: false, error: 'Dashboard error: ' + e.message }, 500);
+                    console.error('[DASHBOARD-FATAL]:', e);
+                    return sendJSON({ success: false, error: 'Dashboard failed: ' + e.message }, 500);
                 }
             }
+
 
             // Fallback for other student routes - try to delegate to router
             try {
@@ -665,17 +883,25 @@ export default async (req, res) => {
                 const strictDuration = 10; // 10 seconds - synced across all devices
                 const expiresAt = new Date(Date.now() + strictDuration * 1000);
 
-                // Ensure course exists
+                // Ensure course exists with proper display name
                 let { rows: courseCheck } = await pool.query(
                     'SELECT course_id FROM courses WHERE course_id = $1',
                     [courseId]
                 );
 
+                const courseName = CODE_TO_NAME[courseId.toUpperCase()] || courseId;
+
                 if (courseCheck.length === 0) {
-                    console.log(`[OTP] Auto-creating missing course: ${courseId}`);
+                    console.log(`[OTP] Auto-creating missing course: ${courseId} -> ${courseName}`);
                     await pool.query(
                         'INSERT INTO courses (course_id, course_name, department, credits, is_active) VALUES ($1, $2, $3, 3, true)',
-                        [courseId, courseId, department || 'CSE']
+                        [courseId, courseName, department || 'CSE']
+                    );
+                } else {
+                    // Update existing course to have proper name if it was wrongly set
+                    await pool.query(
+                        'UPDATE courses SET course_name = $2 WHERE course_id = $1 AND (course_name = $1 OR course_name IS NULL)',
+                        [courseId, courseName]
                     );
                 }
 
@@ -912,7 +1138,12 @@ export default async (req, res) => {
                     uniqueSubjects.forEach(subj => {
                         const key = subj.toUpperCase().trim();
                         if (!subjectMap.has(key)) {
-                            subjectMap.set(key, { course_id: subj, course_name: subj });
+                            // Use mapping table if available for fallback
+                            const mappedCode = (NAME_TO_CODES[key] || [])[0];
+                            subjectMap.set(key, {
+                                course_id: mappedCode || subj,
+                                course_name: subj
+                            });
                         }
                     });
                 }
@@ -1011,22 +1242,78 @@ export default async (req, res) => {
                     const studentIds = students.map(s => s.student_id);
 
                     if (courseId) {
-                        // For specific course
-                        const { rows: enrollment } = await pool.query(
-                            `SELECT student_id, attended_sessions, total_sessions, attendance_percentage 
-                             FROM student_enrollment 
-                             WHERE UPPER(course_id) = UPPER($1) AND student_id = ANY($2)`,
+                        // RECALCULATE for consistency with Dashboards
+                        const { rows: calculated } = await pool.query(
+                            `SELECT 
+                                s.student_id,
+                                -- TOTAL sessions (section-only match; class_name is NULL in historical sessions)
+                                (SELECT COUNT(*)::int FROM sessions sess 
+                                 WHERE (
+                                    TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
+                                    OR TRIM(UPPER(sess.course_id)) IN (
+                                        SELECT TRIM(UPPER(c2.course_id)) FROM courses c1 
+                                        JOIN courses c2 ON UPPER(c1.course_name) = UPPER(c2.course_name)
+                                        WHERE UPPER(c1.course_id) = UPPER($1) OR UPPER(c1.course_name) = UPPER($1)
+                                    )
+                                 )
+                                 AND (
+                                     TRIM(UPPER(sess.section)) = TRIM(UPPER(s.section)) 
+                                     OR sess.section ILIKE '%' || s.section || '%' 
+                                     OR s.section ILIKE '%' || sess.section || '%'
+                                 )
+                                ) as total_sessions,
+                                -- ATTENDED records (section-only match)
+                                (SELECT COUNT(*)::int FROM attendance_records ar
+                                 JOIN sessions sess ON ar.session_id = sess.session_id
+                                 WHERE ar.student_id = s.student_id
+                                   AND (
+                                      TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
+                                      OR TRIM(UPPER(sess.course_id)) IN (
+                                          SELECT TRIM(UPPER(c2.course_id)) FROM courses c1 
+                                          JOIN courses c2 ON UPPER(c1.course_name) = UPPER(c2.course_name)
+                                          WHERE UPPER(c1.course_id) = UPPER($1) OR UPPER(c1.course_name) = UPPER($1)
+                                      )
+                                   )
+                                   AND (
+                                       TRIM(UPPER(sess.section)) = TRIM(UPPER(s.section)) 
+                                       OR sess.section ILIKE '%' || s.section || '%' 
+                                       OR s.section ILIKE '%' || sess.section || '%'
+                                   )
+                                ) as attended_sessions
+                             FROM students s
+                             WHERE s.student_id = ANY($2)`,
                             [courseId, studentIds]
                         );
-                        enrollment.forEach(e => statsMap[e.student_id] = e);
+                        calculated.forEach(e => {
+                            const total = e.total_sessions || 0;
+                            const attended = e.attended_sessions || 0;
+                            const pct = total > 0 ? ((attended / total) * 100).toFixed(2) : 0;
+                            statsMap[e.student_id] = { ...e, attendance_percentage: pct };
+                        });
                     } else {
                         // Overall across all courses
                         if (studentIds.length > 0) {
                             const { rows: aggregates } = await pool.query(
-                                `SELECT student_id, SUM(attended_sessions) as att, SUM(total_sessions) as tot
-                                 FROM student_enrollment
-                                 WHERE student_id = ANY($1)
-                                 GROUP BY student_id`,
+                                `SELECT 
+                                    se.student_id, 
+                                    SUM((
+                                        SELECT COUNT(*)::int FROM sessions sess
+                                        JOIN students stu ON stu.student_id = se.student_id
+                                        WHERE TRIM(UPPER(sess.course_id)) = TRIM(UPPER(se.course_id))
+                                          AND TRIM(UPPER(sess.section)) = TRIM(UPPER(stu.section))
+                                    )) as tot,
+                                    SUM((
+                                        SELECT COUNT(*)::int FROM attendance_records ar
+                                        JOIN sessions sess ON ar.session_id = sess.session_id
+                                        JOIN students stu ON stu.student_id = ar.student_id
+                                        WHERE ar.student_id = se.student_id
+                                          AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER(se.course_id))
+                                          AND TRIM(UPPER(sess.section)) = TRIM(UPPER(stu.section))
+                                          AND (ar.status = 'present' OR ar.status IS NULL)
+                                    )) as att
+                                 FROM student_enrollment se
+                                 WHERE se.student_id = ANY($1)
+                                 GROUP BY se.student_id`,
                                 [studentIds]
                             );
                             aggregates.forEach(row => {
@@ -1076,7 +1363,14 @@ export default async (req, res) => {
         // ============================================================================
         // FACULTY CLASS DATA - INLINE HANDLER
         // ============================================================================
-        if (path === '/faculty/class-data' && req.method === 'GET') {
+        const pathLower = path.toLowerCase();
+        console.log(`[DEBUG] Evaluated path: "${path}" (lower: "${pathLower}")`);
+
+        // ============================================================================
+        // FACULTY CLASS DATA - INLINE HANDLER
+        // ============================================================================
+        if (pathLower.includes('/faculty/class-data') && (req.method === 'GET' || req.method === 'HEAD')) {
+            console.log(`[CLASS-DATA] Entering handler for ${req.method}`);
             try {
                 const { department, year, section, courseId } = params;
 
@@ -1094,10 +1388,10 @@ export default async (req, res) => {
                         )
                     `);
 
-                    // Cleanup: Remove anything older than 10 seconds
+                    // Cleanup: Remove anything older than 20 seconds
                     await pool.query(
                         `DELETE FROM active_sessions 
-                         WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 10`
+                         WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 20`
                     );
                 } catch (tableErr) {
                     console.log('[TABLE] Warning during cleanup:', tableErr.message);
@@ -1109,107 +1403,103 @@ export default async (req, res) => {
                     ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
                     : section.toUpperCase();
 
-                // Auto-enroll any students not yet enrolled (no total_sessions change)
+                console.log(`[CLASS-DATA] Starting for: ${courseId} | Section: ${sectionStr}`);
+
+                let realCourseIds = [];
                 if (courseId) {
-                    try {
-                        await pool.query(
-                            `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                             SELECT student_id, $1, 0, 0, 0, NOW(), '1', '2025-2026'
-                             FROM students
-                             WHERE TRIM(UPPER(year)) = TRIM(UPPER($2))
-                               AND TRIM(UPPER(department)) = TRIM(UPPER($3))
-                               AND TRIM(UPPER(section)) = TRIM(UPPER($4))
-                             ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
-                            [courseId, yearStr, dept, sectionStr]
-                        );
-                    } catch (enrollErr) {
-                        console.log('[CLASS-DATA] Auto-enroll error (non-fatal):', enrollErr.message);
-                    }
+                    const cidUpper = courseId.toUpperCase().trim();
+                    const mapped = NAME_TO_CODES[cidUpper] || [];
+                    realCourseIds = [...new Set([cidUpper, ...mapped])];
                 }
+                console.log(`[CLASS-DATA] Resolved IDs:`, realCourseIds);
 
-                let rows;
+                let rows = [];
                 if (courseId) {
-                    // Ensure active_sessions table exists
-                    try {
-                        await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
-                            student_id VARCHAR(50) PRIMARY KEY,
-                            proximity VARCHAR(50) DEFAULT 'Unknown',
-                            last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                        )`);
-                    } catch (createErr) {
-                        console.log('[FALLBACK] Warning: Could not ensure active_sessions table');
-                    }
-
-                    // ALWAYS use active_sessions JOIN (don't try the is_online column first)
-                    const { rows: r } = await pool.query(`
-                        SELECT 
+                    console.log(`[CLASS-DATA] Querying data for IDs:`, realCourseIds);
+                    // Count sessions and attendance using resolved course IDs
+                    const query = `
+                        WITH active_sess AS (
+                            SELECT session_id FROM sessions 
+                            WHERE status = 'active'
+                            AND TRIM(UPPER(course_id)) = ANY($4)
+                            AND (TRIM(UPPER(section)) = TRIM(UPPER($3)) OR section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || section || '%' OR section IS NULL)
+                            ORDER BY created_at DESC LIMIT 1
+                        )
+                        SELECT
                             s.student_id AS "rollNo",
                             CONCAT(s.first_name, ' ', s.last_name) AS name,
-                            COALESCE(se.attendance_percentage, 0) AS percentage,
-                            COALESCE(se.total_sessions, 0) AS total,
-                            COALESCE(se.attended_sessions, 0) AS attended,
+                            COALESCE(MAX(se.total_sessions), 0) AS total,
+                            COALESCE(MAX(se.attended_sessions), 0) AS attended,
                             CASE WHEN ash.student_id IS NOT NULL 
-                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 20
                                  THEN true ELSE false END AS "isOnline",
                             COALESCE(ash.proximity, 'Unknown') AS proximity,
                             EXISTS(
-                                SELECT 1 FROM attendance_records ar
-                                JOIN sessions sess ON ar.session_id = sess.session_id
-                                WHERE ar.student_id = s.student_id 
-                                AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
-                                AND sess.status = 'active'
+                                SELECT 1 FROM attendance_records ar2
+                                WHERE ar2.student_id = s.student_id 
+                                AND ar2.session_id = (SELECT session_id FROM active_sess)
                             ) AS "justCheckedIn"
                         FROM students s
-                        LEFT JOIN student_enrollment se ON s.student_id = se.student_id
-                            AND TRIM(UPPER(se.course_id)) = TRIM(UPPER($1))
-                        LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
-                        WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($2))
-                          AND TRIM(UPPER(s.department)) = TRIM(UPPER($3))
-                          AND TRIM(UPPER(s.section)) = TRIM(UPPER($4))
-                        ORDER BY s.student_id ASC`,
-                        [courseId, yearStr, dept, sectionStr]
-                    );
-                    rows = r;
+                        LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
+                        LEFT JOIN student_enrollment se ON s.student_id = se.student_id 
+                            AND TRIM(UPPER(se.course_id)) = ANY($4)
+                        WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
+                          AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
+                          AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || s.section || '%')
+                        GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
+                        ORDER BY s.student_id ASC`;
+
+                    const resQuery = await pool.query(query, [yearStr, dept, sectionStr, realCourseIds]);
+                    rows = resQuery.rows || [];
+                    console.log(`[CLASS-DATA] Query finished, returned ${rows.length} students`);
                 } else {
                     // No courseId - return all courses for the student
                     // Ensure active_sessions table exists  
                     try {
                         await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
-                            student_id VARCHAR(50) PRIMARY KEY,
-                            proximity VARCHAR(50) DEFAULT 'Unknown',
-                            last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                        )`);
+                                student_id VARCHAR(50) PRIMARY KEY,
+                                proximity VARCHAR(50) DEFAULT 'Unknown',
+                                last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                            )`);
                     } catch (createErr) {
                         console.log('[FALLBACK] Warning: Could not ensure active_sessions table');
                     }
 
                     // ALWAYS use active_sessions JOIN
                     const { rows: r } = await pool.query(`
-                        SELECT 
-                            s.student_id AS "rollNo",
-                            CONCAT(s.first_name, ' ', s.last_name) AS name,
-                            COUNT(DISTINCT se.course_id) AS courseCount,
-                            COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage,
-                            CASE WHEN ash.student_id IS NOT NULL 
-                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
-                                 THEN true ELSE false END AS "isOnline",
-                            COALESCE(ash.proximity, 'Unknown') AS proximity,
-                            false AS "justCheckedIn"
-                        FROM students s
-                        LEFT JOIN student_enrollment se ON s.student_id = se.student_id
-                        LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
-                        WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
-                          AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
-                          AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
-                        GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
-                        ORDER BY s.student_id ASC`,
+                            SELECT 
+                                s.student_id AS "rollNo",
+                                CONCAT(s.first_name, ' ', s.last_name) AS name,
+                                COUNT(DISTINCT se.course_id) AS courseCount,
+                                COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage,
+                                CASE WHEN ash.student_id IS NOT NULL 
+                                     AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 15
+                                     THEN true ELSE false END AS "isOnline",
+                                COALESCE(ash.proximity, 'Unknown') AS proximity,
+                                false AS "justCheckedIn"
+                            FROM students s
+                            LEFT JOIN student_enrollment se ON s.student_id = se.student_id
+                            LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
+                            WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
+                              AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
+                              AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
+                            GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
+                            ORDER BY s.student_id ASC`,
                         [yearStr, dept, sectionStr]
                     );
                     rows = r;
                 }
 
-                // Return enriched results (active status already from SQL query)
-                return sendJSON({ success: true, students: rows });
+                return sendJSON({
+                    success: true,
+                    version: 'V3-' + Date.now(),
+                    students: rows,
+                    debug: courseId ? {
+                        resolvedCourseIds: realCourseIds,
+                        studentCount: rows.length,
+                        params: { yearStr, dept, sectionStr, courseId }
+                    } : null
+                });
             } catch (e) {
                 console.error('[FACULTY CLASS DATA] Error:', e.message);
                 return sendJSON({ success: false, error: e.message }, 500);
@@ -1220,10 +1510,96 @@ export default async (req, res) => {
             try {
                 const facultyModule = await import('../lib_routers/faculty-router.js');
                 const facultyHandler = facultyModule.default || facultyModule;
-                return facultyHandler(req, res);
+
+                if (typeof facultyHandler === 'function') {
+                    return facultyHandler(req, res);
+                } else if (facultyHandler && typeof facultyHandler.handleClassData === 'function') {
+                    // Fallback for object with methods
+                    console.log('[FACULTY] Using handleClassData method fallback');
+                    return facultyHandler.handleClassData(req, res);
+                }
+
+                throw new Error('Faculty handler is not a function');
             } catch (e) {
                 console.error('[FACULTY] Router error:', e.message);
                 return sendJSON({ success: false, error: 'Faculty router error: ' + e.message }, 500);
+            }
+        }
+
+        // ============================================================================
+        // FACULTY: PROXY ALERTS — list students flagged for same-device attendance
+        // ============================================================================
+        if (path === '/faculty/proxy-alerts' && req.method === 'GET') {
+            try {
+                const { sessionId, courseId, section } = params;
+                let query, queryParams;
+
+                if (sessionId) {
+                    // Get proxy alerts for a specific session
+                    query = `
+                        SELECT ar.student_id, ar.session_id, ar.device_fingerprint,
+                               ar.marked_at, ar.proxy_flagged,
+                               CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                               sess.course_id, sess.class_name, sess.section
+                        FROM attendance_records ar
+                        JOIN students s ON ar.student_id = s.student_id
+                        JOIN sessions sess ON ar.session_id = sess.session_id
+                        WHERE ar.session_id = $1::INTEGER AND ar.proxy_flagged = true
+                        ORDER BY ar.device_fingerprint, ar.marked_at
+                    `;
+                    queryParams = [sessionId];
+                } else if (courseId && section) {
+                    // Get all proxy alerts for course+section (all sessions)
+                    query = `
+                        SELECT ar.student_id, ar.session_id, ar.device_fingerprint,
+                               ar.marked_at, ar.proxy_flagged,
+                               CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                               sess.course_id, sess.class_name, sess.section
+                        FROM attendance_records ar
+                        JOIN students s ON ar.student_id = s.student_id
+                        JOIN sessions sess ON ar.session_id = sess.session_id
+                        WHERE ar.proxy_flagged = true
+                          AND TRIM(UPPER(sess.course_id)) = TRIM(UPPER($1))
+                          AND TRIM(UPPER(sess.section)) = TRIM(UPPER($2))
+                        ORDER BY ar.session_id DESC, ar.device_fingerprint
+                    `;
+                    queryParams = [courseId, section];
+                } else {
+                    // Get ALL recent proxy alerts (last 7 days)
+                    query = `
+                        SELECT ar.student_id, ar.session_id, ar.device_fingerprint,
+                               ar.marked_at, ar.proxy_flagged,
+                               CONCAT(s.first_name, ' ', s.last_name) AS student_name,
+                               sess.course_id, sess.class_name, sess.section
+                        FROM attendance_records ar
+                        JOIN students s ON ar.student_id = s.student_id
+                        JOIN sessions sess ON ar.session_id = sess.session_id
+                        WHERE ar.proxy_flagged = true
+                          AND ar.marked_at > NOW() - INTERVAL '7 days'
+                        ORDER BY ar.marked_at DESC
+                        LIMIT 200
+                    `;
+                    queryParams = [];
+                }
+
+                // Ensure columns exist before querying
+                await pool.query(`ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS device_fingerprint TEXT DEFAULT NULL`).catch(() => { });
+                await pool.query(`ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS proxy_flagged BOOLEAN DEFAULT false`).catch(() => { });
+
+                const { rows } = await pool.query(query, queryParams);
+
+                // Group by fingerprint to show pairs
+                const groups = {};
+                rows.forEach(r => {
+                    const key = `${r.session_id}_${r.device_fingerprint || 'unknown'}`;
+                    if (!groups[key]) groups[key] = { sessionId: r.session_id, courseId: r.course_id, section: r.section, fingerprint: r.device_fingerprint, students: [] };
+                    groups[key].students.push({ studentId: r.student_id, name: r.student_name, markedAt: r.marked_at });
+                });
+
+                return sendJSON({ success: true, alerts: Object.values(groups), totalFlagged: rows.length });
+            } catch (e) {
+                // Table may not have these columns yet
+                return sendJSON({ success: true, alerts: [], totalFlagged: 0, note: 'No proxy data yet: ' + e.message });
             }
         }
 
@@ -1232,7 +1608,7 @@ export default async (req, res) => {
         // ============================================================================
         if (path === '/attendance/mark' && req.method === 'POST') {
             try {
-                const { studentId, sessionId, otp } = req.body;
+                const { studentId, sessionId, otp, deviceFingerprint } = req.body;
                 if (!studentId || !sessionId) {
                     return sendJSON({ success: false, error: 'studentId and sessionId required' }, 400);
                 }
@@ -1262,13 +1638,18 @@ export default async (req, res) => {
                     return sendJSON({ success: false, error: 'Invalid OTP' }, 400);
                 }
 
-                // 3. Ensure Records Table Exists
+                // 3. Ensure Records Table Exists (with device_fingerprint + proxy_flagged columns)
                 await pool.query(`CREATE TABLE IF NOT EXISTS attendance_records (
                     id SERIAL PRIMARY KEY, student_id VARCHAR(50) NOT NULL,
                     session_id INTEGER NOT NULL, course_id VARCHAR(50),
                     status VARCHAR(20) DEFAULT 'present', marked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    device_fingerprint TEXT DEFAULT NULL,
+                    proxy_flagged BOOLEAN DEFAULT false,
                     UNIQUE(student_id, session_id)
                 )`);
+                // Add columns if table already exists without them
+                await pool.query(`ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS device_fingerprint TEXT DEFAULT NULL`).catch(() => { });
+                await pool.query(`ALTER TABLE attendance_records ADD COLUMN IF NOT EXISTS proxy_flagged BOOLEAN DEFAULT false`).catch(() => { });
 
                 // 4. Record Attendance
                 try {
@@ -1282,39 +1663,120 @@ export default async (req, res) => {
                         return sendJSON({ success: true, message: 'Already marked present' });
                     }
 
+                    const fp = deviceFingerprint || null;
                     await pool.query(
-                        "INSERT INTO attendance_records (student_id, session_id, course_id, status) VALUES ($1::TEXT, $2::INTEGER, $3::TEXT, 'present') ON CONFLICT (student_id, session_id) DO NOTHING",
-                        [studentIdStr, sessionIdInt, session.course_id]
+                        "INSERT INTO attendance_records (student_id, session_id, course_id, status, device_fingerprint) VALUES ($1::TEXT, $2::INTEGER, $3::TEXT, 'present', $4) ON CONFLICT (student_id, session_id) DO NOTHING",
+                        [studentIdStr, sessionIdInt, session.course_id, fp]
                     );
 
+                    // ── PROXY DETECTION ──────────────────────────────────────────────────
+                    // If same device fingerprint was used by another student in this session
+                    // → flag both students as proxy and return warning.
+                    let proxyAlert = null;
+                    if (fp) {
+                        try {
+                            // Find other students who used the SAME fingerprint in this session
+                            const { rows: sameDeviceRows } = await pool.query(
+                                `SELECT student_id FROM attendance_records
+                                 WHERE session_id = $1::INTEGER
+                                   AND device_fingerprint = $2
+                                   AND student_id <> $3::TEXT`,
+                                [sessionIdInt, fp, studentIdStr]
+                            );
+
+                            if (sameDeviceRows.length > 0) {
+                                const otherStudents = sameDeviceRows.map(r => r.student_id);
+                                console.warn(`[PROXY] ⚠️  Device fingerprint ${fp.substring(0, 12)}... used by multiple students in session ${sessionIdInt}: ${studentIdStr} AND ${otherStudents.join(', ')}`);
+
+                                // Flag current student
+                                await pool.query(
+                                    `UPDATE attendance_records SET proxy_flagged = true
+                                     WHERE session_id = $1::INTEGER AND student_id = $2::TEXT`,
+                                    [sessionIdInt, studentIdStr]
+                                );
+                                // Flag the other students too
+                                await pool.query(
+                                    `UPDATE attendance_records SET proxy_flagged = true
+                                     WHERE session_id = $1::INTEGER AND student_id = ANY($2::text[])`,
+                                    [sessionIdInt, otherStudents]
+                                );
+
+                                proxyAlert = {
+                                    flagged: true,
+                                    message: '⚠️ PROXY DETECTED: Same device used by multiple students!',
+                                    sharedWith: otherStudents
+                                };
+                            }
+                        } catch (proxyErr) {
+                            console.error('[PROXY] Detection error (non-fatal):', proxyErr.message);
+                        }
+                    }
+
                     // 5. Fetch student details for semester calculation
-                    const { rows: stRows } = await pool.query("SELECT year FROM students WHERE student_id = $1::TEXT", [studentIdStr]);
+                    const { rows: stRows } = await pool.query("SELECT year, section FROM students WHERE student_id = $1::TEXT", [studentIdStr]);
                     let semesterNum = 1;
+                    let studentSection = '';
                     if (stRows.length > 0) {
                         const y = stRows[0].year.toString().toUpperCase();
                         semesterNum = y.includes('IV') ? 7 : y.includes('III') ? 5 : y.includes('II') ? 3 : 1;
+                        studentSection = stRows[0].section || '';
                     }
 
-                    // 6. Update Enrollment Stats
-                    // Ensure enrollment exists
+                    // 6. Get actual session count for this course/section (same source as OTP generation)
+                    // Also resolve course name for bidirectional matching
+                    let courseName = session.course_id;
+                    let actualCourseId = session.course_id;
+                    try {
+                        const { rows: cRows } = await pool.query(
+                            'SELECT course_id, course_name FROM courses WHERE UPPER(course_id) = UPPER($1) OR UPPER(course_name) = UPPER($1) LIMIT 1',
+                            [session.course_id]
+                        );
+                        if (cRows.length > 0) {
+                            courseName = cRows[0].course_name || session.course_id;
+                            actualCourseId = cRows[0].course_id || session.course_id;
+                        }
+                    } catch (e) { /* ignore */ }
+
+                    const { rows: countRows } = await pool.query(
+                        `SELECT COUNT(*) as cnt FROM sessions
+                         WHERE (TRIM(UPPER(course_id)) = TRIM(UPPER($1))
+                                OR TRIM(UPPER(course_id)) = TRIM(UPPER($3))
+                                OR TRIM(UPPER(course_id)) = TRIM(UPPER($4)))
+                           AND TRIM(UPPER(section)) = TRIM(UPPER($2))`,
+                        [session.course_id, studentSection || session.section, courseName, actualCourseId]
+                    );
+                    const actualSessionCount = parseInt(countRows[0]?.cnt || 1, 10);
+
+                    // 7. Update Enrollment Stats with bidirectional course matching
+                    // Ensure enrollment exists with correct total_sessions
                     await pool.query(
                         `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                         SELECT $1::TEXT, $2::TEXT, 1, 0, 0, NOW(), $3::INTEGER, '2025-2026'
+                         SELECT $1::TEXT, $2::TEXT, $5::INTEGER, 0, 0, NOW(), $3::INTEGER, '2025-2026'
                          FROM students WHERE student_id = $4::TEXT
                          ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
-                        [studentIdStr, session.course_id, semesterNum, studentIdStr]
+                        [studentIdStr, session.course_id, semesterNum, studentIdStr, actualSessionCount]
                     );
 
-                    // Increment attended sessions and recalculate percentage safely
-                    await pool.query(
+                    // Increment attended sessions - match ANY of: course_id, course_name, or resolved IDs
+                    const updateResult = await pool.query(
                         `UPDATE student_enrollment 
                          SET attended_sessions = attended_sessions + 1,
                              attendance_percentage = ((attended_sessions + 1)::numeric / NULLIF(total_sessions, 0)) * 100
-                         WHERE student_id = $1::TEXT AND TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))`,
-                        [studentIdStr, session.course_id]
+                         WHERE student_id = $1::TEXT 
+                           AND (TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))
+                                OR TRIM(UPPER(course_id)) = TRIM(UPPER($3::TEXT))
+                                OR TRIM(UPPER(course_id)) = TRIM(UPPER($4::TEXT)))`,
+                        [studentIdStr, session.course_id, courseName, actualCourseId]
                     );
 
-                    console.log(`[ATTENDANCE-MARK] SUCCESS: Marked attendance for ${studentIdStr} in session ${sessionIdInt} (Sem ${semesterNum})`);
+                    console.log(`[ATTENDANCE-MARK] SUCCESS: Marked for ${studentIdStr}, course=${session.course_id}/${courseName}, updated ${updateResult.rowCount} rows`);
+                    if (proxyAlert) {
+                        return sendJSON({
+                            success: true,
+                            message: 'Attendance marked successfully',
+                            proxyAlert
+                        });
+                    }
                     return sendJSON({ success: true, message: 'Attendance marked successfully' });
 
                 } catch (dbErr) {
@@ -1342,7 +1804,7 @@ export default async (req, res) => {
                 // First try to find session by OTP
                 if (otp) {
                     const sessionRes = await pool.query(
-                        "SELECT session_id FROM sessions WHERE otp = $1 AND status = 'active'",
+                        "SELECT session_id FROM sessions WHERE otp = $1",
                         [otp]
                     );
                     if (sessionRes.rows.length > 0) {
@@ -1350,14 +1812,14 @@ export default async (req, res) => {
                     }
                 }
 
-                // If no session found by OTP, find most recent active session for this course
+                // If no session found by OTP, find most recent session for this course/section
                 if (!sessionId && courseId) {
                     const recentSession = await pool.query(
                         `SELECT session_id FROM sessions 
                          WHERE UPPER(course_id) = UPPER($1) 
-                         AND status = 'active'
+                         AND TRIM(UPPER(section)) = TRIM(UPPER($2))
                          ORDER BY created_at DESC LIMIT 1`,
-                        [courseId]
+                        [courseId, section]
                     );
                     if (recentSession.rows.length > 0) {
                         sessionId = recentSession.rows[0].session_id;
@@ -1401,26 +1863,54 @@ export default async (req, res) => {
                     [studentIdStr, sessionIdInt, session.course_id]
                 );
 
+                // Resolve course name for bidirectional matching
+                let courseName = session.course_id;
+                let actualCourseId = session.course_id;
+                try {
+                    const { rows: cRows } = await pool.query(
+                        'SELECT course_id, course_name FROM courses WHERE UPPER(course_id) = UPPER($1) OR UPPER(course_name) = UPPER($1) LIMIT 1',
+                        [session.course_id]
+                    );
+                    if (cRows.length > 0) {
+                        courseName = cRows[0].course_name || session.course_id;
+                        actualCourseId = cRows[0].course_id || session.course_id;
+                    }
+                } catch (e) { /* ignore */ }
+
+                // Get actual session count for this course/section
+                const { rows: countRows } = await pool.query(
+                    `SELECT COUNT(*) as cnt FROM sessions
+                     WHERE (TRIM(UPPER(course_id)) = TRIM(UPPER($1))
+                            OR TRIM(UPPER(course_id)) = TRIM(UPPER($3))
+                            OR TRIM(UPPER(course_id)) = TRIM(UPPER($4)))
+                       AND TRIM(UPPER(section)) = TRIM(UPPER($2))`,
+                    [session.course_id, session.section, courseName, actualCourseId]
+                );
+                const actualSessionCount = parseInt(countRows[0]?.cnt || 1, 10);
+
                 // Auto-enroll if needed and update counters
                 const semesterNum = 1;
                 await pool.query(
                     `INSERT INTO student_enrollment (student_id, course_id, total_sessions, attended_sessions, attendance_percentage, enrollment_date, semester, academic_year)
-                     SELECT $1::TEXT, $2::TEXT, 1, 0, 0, NOW(), $3::INTEGER, '2025-2026'
+                     SELECT $1::TEXT, $2::TEXT, $5::INTEGER, 0, 0, NOW(), $3::INTEGER, '2025-2026'
                      FROM students WHERE student_id = $4::TEXT
                      ON CONFLICT (student_id, course_id, semester) DO NOTHING`,
-                    [studentIdStr, session.course_id, semesterNum, studentIdStr]
+                    [studentIdStr, session.course_id, semesterNum, studentIdStr, actualSessionCount]
                 );
 
-                // Increment attended sessions
-                await pool.query(
+                // Increment attended sessions - match ANY of: course_id, course_name, or resolved IDs
+                const updateResult = await pool.query(
                     `UPDATE student_enrollment 
                      SET attended_sessions = attended_sessions + 1,
                          attendance_percentage = (attended_sessions + 1)::numeric / NULLIF(total_sessions, 0) * 100
-                     WHERE student_id = $1::TEXT AND TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))`,
-                    [studentIdStr, session.course_id]
+                     WHERE student_id = $1::TEXT 
+                       AND (TRIM(UPPER(course_id)) = TRIM(UPPER($2::TEXT))
+                            OR TRIM(UPPER(course_id)) = TRIM(UPPER($3::TEXT))
+                            OR TRIM(UPPER(course_id)) = TRIM(UPPER($4::TEXT)))`,
+                    [studentIdStr, session.course_id, courseName, actualCourseId]
                 );
 
-                console.log(`[MANUAL-MARK] SUCCESS: Marked ${studentIdStr} in session ${sessionIdInt}`);
+                console.log(`[MANUAL-MARK] SUCCESS: Marked ${studentIdStr}, course=${session.course_id}/${courseName}, updated ${updateResult.rowCount} rows`);
                 return sendJSON({ success: true, message: 'Attendance marked manually' });
 
             } catch (err) {
@@ -1429,58 +1919,185 @@ export default async (req, res) => {
             }
         }
 
-        if (path.startsWith('/faculty/')) {
+        // ============================================================================
+        // ATTENDANCE: MANUAL UNMARK (Remove single student's attendance)
+        // ============================================================================
+        if (path === '/attendance/manual-unmark' && req.method === 'POST') {
             try {
-                const facultyModule = await import('../lib_routers/faculty-router.js');
-                const facultyHandler = facultyModule.default || facultyModule.handler || facultyModule.facultyHandler || facultyModule;
-
-                if (typeof facultyHandler === 'function') {
-                    return facultyHandler(req, res);
+                const { studentId, otp, courseId, year, department, section } = req.body;
+                if (!studentId) {
+                    return sendJSON({ success: false, error: 'studentId required' }, 400);
                 }
-                throw new Error('Faculty router handler is not a function (Found: ' + typeof facultyHandler + ')');
-            } catch (e) {
-                console.error('[FACULTY] Router error:', e.message);
-                return sendJSON({ success: false, error: 'Faculty router error: ' + e.message }, 500);
-            }
-        }
 
-        if (path.startsWith('/attendance/')) {
-            // Check for other attendance sub-paths that might still be in the router (like history)
-            try {
-                const attendanceModule = await import('../lib_routers/attendance-router.js');
-                const attendanceHandler = attendanceModule.default || attendanceModule.handler || attendanceModule.attendanceHandler || attendanceModule;
+                let sessionId = null;
 
-                if (typeof attendanceHandler === 'function') {
-                    // Note: This might still fail if the router uses res.json 
-                    // but most core logic is now inline above.
-                    return attendanceHandler(req, res);
+                // Find session by OTP
+                if (otp) {
+                    const sessionRes = await pool.query(
+                        "SELECT session_id FROM sessions WHERE otp = $1",
+                        [otp]
+                    );
+                    if (sessionRes.rows.length > 0) {
+                        sessionId = sessionRes.rows[0].session_id;
+                    }
                 }
-                throw new Error('Attendance router invalid');
-            } catch (e) {
-                console.error('[ATTENDANCE-DELEGATE] Router missing:', e.message);
-                return sendJSON({ success: false, error: 'Attendance sub-route not found' }, 404);
+
+                // Fallback: find most recent session for this course/section
+                if (!sessionId && courseId) {
+                    const recentSession = await pool.query(
+                        `SELECT session_id FROM sessions 
+                         WHERE UPPER(course_id) = UPPER($1) 
+                         AND TRIM(UPPER(section)) = TRIM(UPPER($2))
+                         ORDER BY created_at DESC LIMIT 1`,
+                        [courseId, section]
+                    );
+                    if (recentSession.rows.length > 0) {
+                        sessionId = recentSession.rows[0].session_id;
+                    }
+                }
+
+                if (!sessionId) {
+                    return sendJSON({ success: false, error: 'No active session found. Please start a session first.' }, 404);
+                }
+
+                const studentIdStr = String(studentId);
+                const sessionIdInt = parseInt(sessionId, 10);
+
+                console.log(`[MANUAL-UNMARK] Removing attendance for ${studentIdStr} in session ${sessionIdInt}`);
+
+                // Remove attendance record
+                const del = await pool.query(
+                    'DELETE FROM attendance_records WHERE student_id = $1::TEXT AND session_id = $2::INTEGER',
+                    [studentIdStr, sessionIdInt]
+                );
+
+                // Decrement attended_sessions if deleted - with bidirectional course matching
+                if (del.rowCount > 0) {
+                    // Resolve course name
+                    let courseName = courseId;
+                    let actualCourseId = courseId;
+                    try {
+                        const { rows: cRows } = await pool.query(
+                            'SELECT course_id, course_name FROM courses WHERE UPPER(course_id) = UPPER($1) OR UPPER(course_name) = UPPER($1) LIMIT 1',
+                            [courseId]
+                        );
+                        if (cRows.length > 0) {
+                            courseName = cRows[0].course_name || courseId;
+                            actualCourseId = cRows[0].course_id || courseId;
+                        }
+                    } catch (e) { /* ignore */ }
+
+                    await pool.query(
+                        `UPDATE student_enrollment 
+                         SET attended_sessions = GREATEST(attended_sessions - 1, 0),
+                             attendance_percentage = CASE WHEN total_sessions > 0 THEN (GREATEST(attended_sessions - 1, 0)::numeric / total_sessions) * 100 ELSE 0 END
+                         WHERE student_id = $1::TEXT 
+                           AND (UPPER(course_id) = UPPER($2::TEXT)
+                                OR UPPER(course_id) = UPPER($3::TEXT)
+                                OR UPPER(course_id) = UPPER($4::TEXT))`,
+                        [studentIdStr, courseId, courseName, actualCourseId]
+                    );
+                    console.log(`[MANUAL-UNMARK] SUCCESS: Removed attendance for ${studentIdStr}`);
+                } else {
+                    console.log(`[MANUAL-UNMARK] No attendance record found for ${studentIdStr} in session ${sessionIdInt}`);
+                }
+
+                return sendJSON({ success: true, message: 'Attendance unmarked manually' });
+
+            } catch (err) {
+                console.error('[MANUAL-UNMARK] Error:', err.message);
+                return sendJSON({ success: false, error: err.message }, 500);
             }
         }
 
-        if (path.startsWith('/admin/')) {
+        // ============================================================================
+        // ATTENDANCE: MANUAL UNMARK ALL (Remove all students' attendance for session)
+        // ============================================================================
+        if (path === '/attendance/manual-unmark-all' && req.method === 'POST') {
             try {
-                const { default: adminHandler } = await import('../lib_routers/admin-router.js');
-                return adminHandler(req, res);
-            } catch (e) {
-                console.error('[ADMIN] Router error:', e.message);
-                return sendJSON({ success: false, error: 'Admin router error: ' + e.message }, 500);
-            }
-        }
+                const { otp, courseId, year, department, section } = req.body;
 
-        if (path.startsWith('/session/')) {
-            try {
-                const { default: sessionHandler } = await import('../lib_routers/session-router.js');
-                return sessionHandler(req, res);
-            } catch (e) {
-                console.error('[SESSION] Router error:', e.message);
-                return sendJSON({ success: false, error: 'Session router error: ' + e.message }, 500);
+                let sessionId = null;
+
+                // Find session by OTP
+                if (otp) {
+                    const sessionRes = await pool.query(
+                        "SELECT session_id FROM sessions WHERE otp = $1",
+                        [otp]
+                    );
+                    if (sessionRes.rows.length > 0) {
+                        sessionId = sessionRes.rows[0].session_id;
+                    }
+                }
+
+                // Fallback: find most recent session for this course/section
+                if (!sessionId && courseId) {
+                    const recentSession = await pool.query(
+                        `SELECT session_id FROM sessions 
+                         WHERE UPPER(course_id) = UPPER($1) 
+                         AND TRIM(UPPER(section)) = TRIM(UPPER($2))
+                         ORDER BY created_at DESC LIMIT 1`,
+                        [courseId, section]
+                    );
+                    if (recentSession.rows.length > 0) {
+                        sessionId = recentSession.rows[0].session_id;
+                    }
+                }
+
+                if (!sessionId) {
+                    return sendJSON({ success: false, error: 'No active session found. Please start a session first.' }, 404);
+                }
+
+                const sessionIdInt = parseInt(sessionId, 10);
+
+                console.log(`[MANUAL-UNMARK-ALL] Removing all attendance for session ${sessionIdInt}`);
+
+                // Get all students marked present in this session
+                const present = await pool.query(
+                    'SELECT student_id FROM attendance_records WHERE session_id = $1::INTEGER',
+                    [sessionIdInt]
+                );
+
+                // Remove all attendance records for this session
+                await pool.query('DELETE FROM attendance_records WHERE session_id = $1::INTEGER', [sessionIdInt]);
+
+                // Resolve course name for bidirectional matching
+                let courseName = courseId;
+                let actualCourseId = courseId;
+                try {
+                    const { rows: cRows } = await pool.query(
+                        'SELECT course_id, course_name FROM courses WHERE UPPER(course_id) = UPPER($1) OR UPPER(course_name) = UPPER($1) LIMIT 1',
+                        [courseId]
+                    );
+                    if (cRows.length > 0) {
+                        courseName = cRows[0].course_name || courseId;
+                        actualCourseId = cRows[0].course_id || courseId;
+                    }
+                } catch (e) { /* ignore */ }
+
+                // Decrement attended_sessions for all affected students with bidirectional matching
+                for (const row of present.rows) {
+                    await pool.query(
+                        `UPDATE student_enrollment 
+                         SET attended_sessions = GREATEST(attended_sessions - 1, 0),
+                             attendance_percentage = CASE WHEN total_sessions > 0 THEN (GREATEST(attended_sessions - 1, 0)::numeric / total_sessions) * 100 ELSE 0 END
+                         WHERE student_id = $1::TEXT 
+                           AND (UPPER(course_id) = UPPER($2::TEXT)
+                                OR UPPER(course_id) = UPPER($3::TEXT)
+                                OR UPPER(course_id) = UPPER($4::TEXT))`,
+                        [String(row.student_id), courseId, courseName, actualCourseId]
+                    );
+                }
+
+                console.log(`[MANUAL-UNMARK-ALL] SUCCESS: Removed ${present.rows.length} attendance records`);
+                return sendJSON({ success: true, message: `All attendance unmarked for session (${present.rows.length} students)` });
+
+            } catch (err) {
+                console.error('[MANUAL-UNMARK-ALL] Error:', err.message);
+                return sendJSON({ success: false, error: err.message }, 500);
             }
         }
+        // End of inline handlers
 
         // ============================================================================
         // 404 - NOT FOUND

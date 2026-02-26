@@ -1,4 +1,10 @@
 {
+    "rewrites": [
+        {
+            "source": "/api/:path*",
+            "destination": "https://attendance-system-frontend-azure.vercel.app/api/:path*"
+        }
+    ],
     "headers": [
         {
             "source": "/(.*)",
