@@ -74,12 +74,18 @@ export default async (req, res) => {
         let path = urlParts[0].replace('/api/index.js', '').replace('/api', '') || '/';
         const params = Object.fromEntries(new URLSearchParams(urlParts[1] || ''));
 
+        console.log(`[ROUTING] Original req.url: "${req.url}"`);
+        console.log(`[ROUTING] urlParts[0]: "${urlParts[0]}"`);
+        console.log(`[ROUTING] Resolved Path before params check: "${path}"`);
+
         // Vercel rewrites: /api/:path+ -> /api?path=:path+
         if (params.path && (path === '/' || path === '/api' || path === '')) {
+            const oldPath = path;
             path = '/' + (params.path.startsWith('/') ? params.path.slice(1) : params.path);
+            console.log(`[ROUTING] Path adjusted from "${oldPath}" to "${path}" via params.path`);
         }
 
-        console.log(`[ROUTING] Resolved Path: "${path}" | Original Url: "${req.url}"`);
+        console.log(`[ROUTING] FINAL PATH: "${path}" | Method: ${req.method}`);
 
         // DEBUG: Log all requests
         if (process.env.DEBUG_REQUESTS === 'true') {
@@ -2102,7 +2108,18 @@ export default async (req, res) => {
         // ============================================================================
         // 404 - NOT FOUND
         // ============================================================================
-        return sendJSON({ success: false, error: 'Endpoint not found: ' + path }, 404);
+        return sendJSON({
+            success: false,
+            error: 'Endpoint not found: ' + path,
+            debug: {
+                method: req.method,
+                path: path,
+                prefix: prefix,
+                url: req.url,
+                params: params,
+                bodyKeys: Object.keys(body)
+            }
+        }, 404);
 
     } catch (error) {
         console.error('[API] Error:', error);
