@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import './StudentDashboard.css';
 import API_BASE from '../config/api';
 
@@ -11,162 +11,8 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
     const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const periods = [1, 2, 3, 4, 5, 6, 7];
 
-    // 1. Move fetchDashboard OUTSIDE the useEffect using useCallback
-    const fetchDashboard = useCallback(async () => {
-        try {
-            const res = await fetch(`${API_BASE}/student/${student.studentId}/dashboard`);
-            const result = await res.json();
-            if (result.success) {
-                // Set Timetable from Backend
-                if (result.timetable && Object.keys(result.timetable).length > 0) {
-                    setSchedule(result.timetable);
-                }
-
-                // Course code to display name mapping
-                const CODE_TO_NAME = {
-                    'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
-                    'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
-                    'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
-                    'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
-                    'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
-                    // Year III
-                    'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
-                    'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
-                    'CS508': 'PROJ', 'CS509': 'EVS', 'CS510': 'CT Viva Test',
-                    // Year IV
-                    'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
-                };
-
-                // Normalize course names to match Timetable
-                const getShortName = (name) => {
-                    let n = name ? name.toUpperCase().trim() : '';
-                    // Force FSD to always use CS304 as course code
-                    if (n === 'FSD' || n === 'CS302') n = 'CS304';
-
-                    // First check direct course code match (e.g., "CS312" → "DMP")
-                    if (CODE_TO_NAME[n]) return CODE_TO_NAME[n];
-
-                    // Check if name contains a course code
-                    for (const [code, displayName] of Object.entries(CODE_TO_NAME)) {
-                        if (n.includes(code)) return displayName;
-                    }
-
-                    if (n.includes('LAB')) {
-                        if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS LAB';
-                        if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD LAB';
-                        if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF LAB';
-                        if (n.includes('CASE') || (n.includes('CS') && n.includes('LAB'))) return 'CS LAB';
-                        if (n.includes('MICRO') || n.includes('MP')) return 'MP LAB';
-                        return name;
-                    }
-
-                    // Theory Courses - ORDER MATTERS! Check specific patterns before general ones
-                    if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD';
-                    if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS';
-                    if (n.includes('ALGO') || n.includes('DESIGN') || n.includes('DAA')) return 'DAA';
-                    if (n.includes('OPERATING') || n.includes('OS')) return 'OS';
-                    if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF';
-                    if (n.includes('SKILL') || n.includes('PST')) return 'PST - I';
-                    // DMP MUST come before MP because "DMP" contains "MP"
-                    if (n.includes('DIGITAL') || n.includes('DMP') || n.includes('MINING') || n.includes('WAREHOUSE')) return 'DMP';
-                    if (n.includes('MICRO') || n === 'MP') return 'MP';  // Use exact match for "MP"
-                    if (n.includes('SPD')) return 'SPD';
-                    if (n.includes('COUNS')) return 'COUNS';
-                    if (n.includes('LIB')) return 'LIB';
-                    if (n.includes('SQT')) return 'SQT';
-
-                    return name;
-                };
-
-                const mappedCourses = result.courses.map(c => ({
-                    ...c,
-                    course_name: getShortName(c.course_name || c.course_id)
-                }));
-
-                // Merge courses by normalized course_name to avoid duplicates
-                const courseMap = {};
-                mappedCourses.forEach(c => {
-                    const key = c.course_name.toUpperCase(); // Use normalized name as key
-                    if (!courseMap[key]) {
-                        courseMap[key] = { ...c };
-                    } else {
-                        // Take the MAXIMUM values (most up-to-date data)
-                        courseMap[key].total_sessions = Math.max(
-                            Number(courseMap[key].total_sessions) || 0,
-                            Number(c.total_sessions) || 0
-                        );
-                        courseMap[key].attended_sessions = Math.max(
-                            Number(courseMap[key].attended_sessions) || 0,
-                            Number(c.attended_sessions) || 0
-                        );
-                    }
-                });
-
-                // Extract unique courses from student's timetable (class-specific)
-                const timetableSubjects = result.timetable && Object.keys(result.timetable).length > 0
-                    ? [...new Set(Object.values(result.timetable))]
-                    : [];
-
-                // Ensure all timetable subjects are present
-                timetableSubjects.forEach(subj => {
-                    const existingKey = Object.keys(courseMap).find(
-                        k => courseMap[k].course_name.toUpperCase() === subj.toUpperCase()
-                    );
-                    if (!existingKey && subj) {
-                        courseMap[subj] = {
-                            course_id: subj,
-                            course_name: subj,
-                            total_sessions: 0,
-                            attended_sessions: 0
-                        };
-                    }
-                });
-
-                // Only include subjects that are in the student's timetable (if timetable exists)
-                const allCourses = Object.values(courseMap);
-                const filteredSubjects = timetableSubjects.length > 0
-                    ? allCourses.filter(c =>
-                        timetableSubjects.some(subj =>
-                            c.course_name.toUpperCase() === subj.toUpperCase() ||
-                            c.course_id.toUpperCase() === subj.toUpperCase()
-                        )
-                    )
-                    : allCourses;
-
-                // Recalculate percentages
-                const finalCourses = filteredSubjects.map(c => {
-                    const total = Number(c.total_sessions) || 0;
-                    const attended = Number(c.attended_sessions) || 0;
-                    const pct = total === 0 ? (attended > 0 ? 100 : 0) : ((attended / total) * 100);
-                    return {
-                        ...c,
-                        attendance_percentage: Number(pct).toFixed(2),
-                        total_sessions: total,
-                        attended_sessions: attended
-                    };
-                });
-
-                setData({ ...result, courses: finalCourses });
-                setError(''); // Clear any previous errors on success
-
-                // Cache the fresh data
-                localStorage.setItem(`student_dash_${student.studentId}`, JSON.stringify({
-                    data: { ...result, courses: finalCourses },
-                    schedule: result.timetable || {}
-                }));
-            } else {
-                setError(result.error || 'Failed to load dashboard');
-            }
-            setLoading(false);
-        } catch (err) {
-            console.error("Dashboard fetch error:", err);
-            setError('Connection error');
-            setLoading(false);
-        }
-    }, [student.studentId]);
-
     useEffect(() => {
-        // 2. STALE-WHILE-REVALIDATE: Load cached data first for instant speed
+        // 1. STALE-WHILE-REVALIDATE: Load cached data first for instant speed
         const cachedKey = `student_dash_${student.studentId}`;
         const cachedStr = localStorage.getItem(cachedKey);
 
@@ -188,12 +34,167 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
             setLoading(true);
         }
 
+        const fetchDashboard = async () => {
+            try {
+                const res = await fetch(`${API_BASE}/student/${student.studentId}/dashboard`);
+                const result = await res.json();
+                if (result.success) {
+                    // Set Timetable from Backend
+                    if (result.timetable && Object.keys(result.timetable).length > 0) {
+                        setSchedule(result.timetable);
+                    }
+
+                    // Course code to display name mapping
+                    const CODE_TO_NAME = {
+                        'CS301': 'DBMS', 'CS302': 'FSD', 'CS303': 'OS', 'CS304': 'FSD',
+                        'CS305': 'DAA', 'CS306': 'DBMS LAB', 'CS307': 'FSD LAB',
+                        'CS308': 'PPF', 'CS309': 'PPF LAB', 'CS310': 'PST - I',
+                        'CS311': 'MP', 'CS312': 'DMP', 'CS313': 'CS LAB',
+                        'CS314': 'SPD', 'CS315': 'COUNS', 'CS316': 'LIB',
+                        // Year III
+                        'CS501': 'CD', 'CS502': 'Devops', 'CS503': 'ML', 'CS504': 'OE',
+                        'CS505': 'CT Viva', 'CS506': 'CD LAB', 'CS507': 'ML LAB',
+                        'CS508': 'PROJ', 'CS509': 'EVS', 'CS510': 'CT Viva Test',
+                        // Year IV
+                        'CS701': 'SQT', 'CS702': 'CN', 'CS703': 'AI'
+                    };
+
+                    // Normalize course names to match Timetable
+                    const getShortName = (name) => {
+                        let n = name ? name.toUpperCase().trim() : '';
+                        // Force FSD to always use CS304 as course code
+                        if (n === 'FSD' || n === 'CS302') n = 'CS304';
+
+                        // First check direct course code match (e.g., "CS312" → "DMP")
+                        if (CODE_TO_NAME[n]) return CODE_TO_NAME[n];
+
+                        // Check if name contains a course code
+                        for (const [code, displayName] of Object.entries(CODE_TO_NAME)) {
+                            if (n.includes(code)) return displayName;
+                        }
+
+                        if (n.includes('LAB')) {
+                            if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS LAB';
+                            if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD LAB';
+                            if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF LAB';
+                            if (n.includes('CASE') || (n.includes('CS') && n.includes('LAB'))) return 'CS LAB';
+                            if (n.includes('MICRO') || n.includes('MP')) return 'MP LAB';
+                            return name;
+                        }
+
+                        // Theory Courses - ORDER MATTERS! Check specific patterns before general ones
+                        if (n.includes('FULL') || n.includes('FSD') || n.includes('STACK')) return 'FSD';
+                        if (n.includes('DATA') || n.includes('DBMS') || n.includes('BASE')) return 'DBMS';
+                        if (n.includes('ALGO') || n.includes('DESIGN') || n.includes('DAA')) return 'DAA';
+                        if (n.includes('OPERATING') || n.includes('OS')) return 'OS';
+                        if (n.includes('PERS') || n.includes('PPF') || n.includes('PYTHON')) return 'PPF';
+                        if (n.includes('SKILL') || n.includes('PST')) return 'PST - I';
+                        // DMP MUST come before MP because "DMP" contains "MP"
+                        if (n.includes('DIGITAL') || n.includes('DMP') || n.includes('MINING') || n.includes('WAREHOUSE')) return 'DMP';
+                        if (n.includes('MICRO') || n === 'MP') return 'MP';  // Use exact match for "MP"
+                        if (n.includes('SPD')) return 'SPD';
+                        if (n.includes('COUNS')) return 'COUNS';
+                        if (n.includes('LIB')) return 'LIB';
+                        if (n.includes('SQT')) return 'SQT';
+
+                        return name;
+                    };
+
+                    const mappedCourses = result.courses.map(c => ({
+                        ...c,
+                        course_name: getShortName(c.course_name || c.course_id)
+                    }));
+
+                    // Merge courses by normalized course_name to avoid duplicates
+                    // Multiple course_ids can map to the same display name after normalization
+                    const courseMap = {};
+                    mappedCourses.forEach(c => {
+                        const key = c.course_name.toUpperCase(); // Use normalized name as key
+                        if (!courseMap[key]) {
+                            courseMap[key] = { ...c };
+                        } else {
+                            // Take the MAXIMUM values (most up-to-date data)
+                            courseMap[key].total_sessions = Math.max(
+                                Number(courseMap[key].total_sessions) || 0,
+                                Number(c.total_sessions) || 0
+                            );
+                            courseMap[key].attended_sessions = Math.max(
+                                Number(courseMap[key].attended_sessions) || 0,
+                                Number(c.attended_sessions) || 0
+                            );
+                        }
+                    });
+
+                    // Extract unique courses from student's timetable (class-specific)
+                    const timetableSubjects = result.timetable && Object.keys(result.timetable).length > 0
+                        ? [...new Set(Object.values(result.timetable))]
+                        : [];
+
+                    // Ensure all timetable subjects are present
+                    timetableSubjects.forEach(subj => {
+                        // Find if any existing course matches this subject name
+                        const existingKey = Object.keys(courseMap).find(
+                            k => courseMap[k].course_name.toUpperCase() === subj.toUpperCase()
+                        );
+                        if (!existingKey && subj) {
+                            courseMap[subj] = {
+                                course_id: subj,
+                                course_name: subj,
+                                total_sessions: 0,
+                                attended_sessions: 0
+                            };
+                        }
+                    });
+
+                    // Only include subjects that are in the student's timetable (if timetable exists)
+                    const allCourses = Object.values(courseMap);
+                    const filteredSubjects = timetableSubjects.length > 0
+                        ? allCourses.filter(c =>
+                            timetableSubjects.some(subj =>
+                                c.course_name.toUpperCase() === subj.toUpperCase() ||
+                                c.course_id.toUpperCase() === subj.toUpperCase()
+                            )
+                        )
+                        : allCourses;
+
+                    // Recalculate percentages
+                    const finalCourses = filteredSubjects.map(c => {
+                        const total = Number(c.total_sessions) || 0;
+                        const attended = Number(c.attended_sessions) || 0;
+                        const pct = total === 0 ? (attended > 0 ? 100 : 0) : ((attended / total) * 100);
+                        return {
+                            ...c,
+                            attendance_percentage: Number(pct).toFixed(2),
+                            total_sessions: total,
+                            attended_sessions: attended
+                        };
+                    });
+
+                    setData({ ...result, courses: finalCourses });
+
+                    // Cache the fresh data
+                    localStorage.setItem(`student_dash_${student.studentId}`, JSON.stringify({
+                        data: { ...result, courses: finalCourses },
+                        schedule: result.timetable || {}
+                    }));
+                } else {
+                    setError(result.error || 'Failed to load dashboard');
+                }
+                setLoading(false);
+            } catch (err) {
+                console.error("Dashboard fetch error:", err);
+                setError('Connection error');
+            } finally {
+                setLoading(false);
+            }
+        };
+
         fetchDashboard();
 
         // Auto-refresh dashboard every 3 seconds (faster updates)
         const refreshInterval = setInterval(fetchDashboard, 3000);
         return () => clearInterval(refreshInterval);
-    }, [fetchDashboard, student.studentId]);
+    }, [student.studentId]);
 
     // HEARTBEAT SYSTEM: Track online/offline status for faculty dashboard
     useEffect(() => {
@@ -288,7 +289,7 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
     }, [student.studentId]);
 
 
-    // 3. PREMIUM SKELETON LOADER UI
+    // 2. PREMIUM SKELETON LOADER UI
     if (loading && !data) {
         return (
             <div className="student-dashboard skeleton-dashboard">
@@ -382,63 +383,46 @@ const StudentDashboard = ({ student, onLogout, onMarkAttendance, onEditTimetable
                 {/* Course List */}
                 <div className="courses-section">
                     <h3>My Subject Attendance</h3>
-
-                    {error && (
-                        <div className="dashboard-inline-error">
-                            <span className="error-icon">⚠️</span>
-                            <span className="error-msg">{error}</span>
-                            <button className="retry-small" onClick={fetchDashboard}>Retry</button>
-                        </div>
-                    )}
-
                     <div className="courses-grid">
-                        {courses.length > 0 ? (
-                            courses.map(course => (
-                                <div key={course.course_id} className="course-stat-card">
-                                    <div className="course-header">
-                                        <h4>{course.course_name}</h4>
-                                    </div>
+                        {courses.map(course => (
+                            <div key={course.course_id} className="course-stat-card">
+                                <div className="course-header">
+                                    <h4>{course.course_name}</h4>
+                                </div>
 
-                                    <div className="attendance-bar-container">
-                                        <div className="bar-label">
-                                            <span>Attendance</span>
-                                            <span className={parseFloat(course.attendance_percentage) < 75 ? 'low' : 'good'}>
-                                                {course.attendance_percentage}%
-                                            </span>
-                                        </div>
-                                        <div className="progress-track">
-                                            <div
-                                                className={`progress-fill ${parseFloat(course.attendance_percentage) < 75 ? 'danger-fill' : 'success-fill'}`}
-                                                style={{ width: `${course.attendance_percentage}%` }}
-                                            ></div>
-                                        </div>
+                                <div className="attendance-bar-container">
+                                    <div className="bar-label">
+                                        <span>Attendance</span>
+                                        <span className={parseFloat(course.attendance_percentage) < 75 ? 'low' : 'good'}>
+                                            {course.attendance_percentage}%
+                                        </span>
                                     </div>
-
-                                    <div className="session-stats">
-                                        <div className="stat-box">
-                                            <span className="label">Total</span>
-                                            <span className="value">{course.total_sessions}</span>
-                                        </div>
-                                        <div className="stat-box">
-                                            <span className="label">Attended</span>
-                                            <span className="value">{course.attended_sessions}</span>
-                                        </div>
-                                        <div className="stat-box">
-                                            <span className="label">Missed</span>
-                                            <span className="value missed">{course.total_sessions - course.attended_sessions}</span>
-                                        </div>
+                                    <div className="progress-track">
+                                        <div
+                                            className={`progress-fill ${parseFloat(course.attendance_percentage) < 75 ? 'danger-fill' : 'success-fill'}`}
+                                            style={{ width: `${course.attendance_percentage}%` }}
+                                        ></div>
                                     </div>
                                 </div>
-                            ))
-                        ) : !loading && !error && (
-                            <div className="empty-courses">
-                                <p>No enrolled courses found for your profile.</p>
-                                <p className="hint">If you are a new student, please wait for faculty to start sessions.</p>
+
+                                <div className="session-stats">
+                                    <div className="stat-box">
+                                        <span className="label">Total</span>
+                                        <span className="value">{course.total_sessions}</span>
+                                    </div>
+                                    <div className="stat-box">
+                                        <span className="label">Attended</span>
+                                        <span className="value">{course.attended_sessions}</span>
+                                    </div>
+                                    <div className="stat-box">
+                                        <span className="label">Missed</span>
+                                        <span className="value missed">{course.total_sessions - course.attended_sessions}</span>
+                                    </div>
+                                </div>
                             </div>
-                        )}
+                        ))}
                     </div>
                 </div>
-
 
                 {/* Weekly Timetable View (Fixed Schedule) */}
                 <div className="courses-section">
