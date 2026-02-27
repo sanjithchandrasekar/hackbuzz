@@ -71,11 +71,11 @@ export default async (req, res) => {
 
     try {
         const urlParts = (req.url || '').split('?');
-        let path = urlParts[0].replace('/api', '') || '/';
+        let path = urlParts[0].replace('/api/index.js', '').replace('/api', '') || '/';
         const params = Object.fromEntries(new URLSearchParams(urlParts[1] || ''));
 
         // Vercel rewrites: /api/:path+ -> /api?path=:path+
-        if (params.path && (path === '/' || path === '/api')) {
+        if (params.path && (path === '/' || path === '/api' || path === '')) {
             path = '/' + (params.path.startsWith('/') ? params.path.slice(1) : params.path);
         }
 
