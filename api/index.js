@@ -2102,7 +2102,7 @@ export default async (req, res) => {
         // ============================================================================
         // 404 - NOT FOUND
         // ============================================================================
-        return sendJSON({ success: false, error: 'Endpoint not found: ' + path }, 404);
+        return sendJSON({ success: false, error: 'Endpoint not found: ' + path, debug: { method: req.method, url: req.url, prefix } }, 404);
 
     } catch (error) {
         console.error('[API] Error:', error);
