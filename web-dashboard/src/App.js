@@ -13,6 +13,7 @@ const MarkAttendance = lazy(() => import('./pages/MarkAttendance'));
 const CreateStudent = lazy(() => import('./pages/CreateStudent'));
 const CreateFaculty = lazy(() => import('./pages/CreateFaculty'));
 const FacultyDashboard = lazy(() => import('./pages/FacultyDashboard'));
+const AdminLogin = lazy(() => import('./pages/AdminLogin'));
 
 // Premium Loading Component
 const LoadingFallback = () => (
@@ -251,9 +252,15 @@ function App() {
                             </div>
                         </div>
 
-                        {/* Right Side — Login Form */}
+                        {/* Right Side — Login Form or Admin biometric login */}
                         <div className="home-right">
-                            {renderLoginForm()}
+                            {currentPage === 'admin-login' ? (
+                                <Suspense fallback={<div style={{ padding: 40 }}>Loading admin login…</div>}>
+                                    <AdminLogin onLogin={() => { setIsAdminLoggedIn(true); setCurrentPage('dashboard'); }} onBack={() => { window.history.pushState({}, '', '/'); setCurrentPage('home'); }} />
+                                </Suspense>
+                            ) : (
+                                renderLoginForm()
+                            )}
                         </div>
                     </div>
                 </div>

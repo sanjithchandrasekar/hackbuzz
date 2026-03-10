@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import './AdminLogin.css';
+import './FacultyLogin.css';
 
 /* ─────────────────────────────────────────────
    Admin credentials (must match for login)
@@ -254,197 +254,92 @@ const AdminLogin = ({ onLogin, onBack }) => {
 
     /* ── Render ── */
     return (
-        <div className="admin-login-container">
-            <div className="login-card">
+        <div className="faculty-login-container">
+            <div className="login-box-faculty">
+                <h2>Admin Portal</h2>
+                <div className="login-subtitle">Restricted Access Portal</div>
 
-                {/* ── LEFT: Form ── */}
-                <div className="login-left">
-                    <div className="brand-header">
-                        <div className="brand-logo">SECURITY</div>
-                        <p className="brand-subtitle">Restricted Access Portal</p>
+                {/* Loading & fallback notices */}
+                {loadMsg && (
+                    <div style={{
+                        marginBottom: 12, fontSize: 12, color: 'rgba(255,255,255,0.7)', textAlign: 'center'
+                    }}>
+                        ⏳ {loadMsg}
+                    </div>
+                )}
+
+                {fallback && (
+                    <div style={{
+                        marginBottom: 12, fontSize: 12, color: '#f59e0b', textAlign: 'center'
+                    }}>
+                        ⚠ Biometric offline — credentials login active
+                    </div>
+                )}
+
+                <form onSubmit={handleSubmit}>
+                    <div className="input-group">
+                        <label>Username</label>
+                        <input
+                            id="admin-username"
+                            type="text"
+                            value={username}
+                            onChange={e => setUsername(e.target.value)}
+                            placeholder="Enter username"
+                            autoComplete="username"
+                            disabled={step === 'scanning'}
+                            required
+                        />
                     </div>
 
-                    {/* Loading progress */}
-                    {loadMsg && (
-                        <div style={{
-                            background: 'rgba(255,255,255,0.04)',
-                            border: '1px solid rgba(255,255,255,0.08)',
-                            borderRadius: 8, padding: '8px 12px',
-                            marginBottom: 14, fontSize: 11,
-                            color: '#94a3b8', letterSpacing: 0.5
-                        }}>
-                            ⏳ {loadMsg}
-                        </div>
-                    )}
+                    <div className="input-group">
+                        <label>Password</label>
+                        <input
+                            id="admin-password"
+                            type="password"
+                            value={password}
+                            onChange={e => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            autoComplete="current-password"
+                            disabled={step === 'scanning'}
+                            required
+                        />
+                    </div>
 
-                    {/* Fallback notice */}
-                    {fallback && (
-                        <div style={{
-                            background: 'rgba(245,158,11,0.07)',
-                            border: '1px solid rgba(245,158,11,0.22)',
-                            borderRadius: 8, padding: '8px 12px',
-                            marginBottom: 14, fontSize: 11,
-                            color: '#f59e0b', letterSpacing: 0.4
-                        }}>
-                            ⚠ Biometric offline — credentials login active
-                        </div>
-                    )}
+                    {statusMsg && <div className="error-msg" style={{ background: 'transparent', border: 'none', color: step === 'error' ? '#ff6b6b' : '#f59e0b' }}>{statusMsg}</div>}
 
-                    <form className="login-form" onSubmit={handleSubmit}>
-                        <div className="input-container">
-                            <label className="input-label">Username</label>
-                            <input
-                                id="admin-username"
-                                type="text"
-                                className="input-field"
-                                value={username}
-                                onChange={e => setUsername(e.target.value)}
-                                placeholder="Enter username"
-                                autoComplete="username"
-                                disabled={step === 'scanning'}
-                                required
-                            />
-                        </div>
-
-                        <div className="input-container">
-                            <label className="input-label">Password</label>
-                            <input
-                                id="admin-password"
-                                type="password"
-                                className="input-field"
-                                value={password}
-                                onChange={e => setPassword(e.target.value)}
-                                placeholder="••••••••"
-                                autoComplete="current-password"
-                                disabled={step === 'scanning'}
-                                required
-                            />
-                        </div>
-
-                        <div className="login-actions">
-                            <button
-                                id="admin-authenticate-btn"
-                                type="submit"
-                                className="submit-btn"
-                                disabled={btnDisabled}
-                            >
-                                {btnLabel()}
-                            </button>
-                        </div>
-                    </form>
-
-                    {/* Info: what photo is used */}
-                    {faceReady && !fallback && (
-                        <p style={{
-                            marginTop: 16, fontSize: 10, color: '#4b5563',
-                            textAlign: 'center', letterSpacing: 0.4
-                        }}>
-                            🔒 Biometric reference: <em>Shanjay Photo.jpg</em>
-                        </p>
-                    )}
-
-                    <button type="button" className="text-btn" onClick={onBack}>
-                        Back to Home
+                    <button type="submit" disabled={btnDisabled} className="login-btn-faculty">
+                        {btnLabel()}
                     </button>
-                </div>
+                </form>
 
-                {/* ── RIGHT: Camera ── */}
-                <div className="login-right">
-                    <div className="camera-container">
-                        {cameraActive ? (
-                            <>
-                                <video
-                                    ref={videoRef}
-                                    autoPlay
-                                    playsInline
-                                    muted
-                                    className="camera-feed"
-                                />
-                                <div className="camera-overlay" />
-
-                                <div className={`face-scanner
-                                    ${step === 'scanning' ? 'scanning' : ''}
-                                    ${step === 'error' ? 'error' : ''}
-                                    ${step === 'verified' ? 'verified' : ''}`}
-                                >
-                                    <div className="scanner-corner tl" />
-                                    <div className="scanner-corner tr" />
-                                    <div className="scanner-corner bl" />
-                                    <div className="scanner-corner br" />
-
-                                    {step === 'scanning' && <div className="scan-beam" />}
-
-                                    {step === 'verified' && (
-                                        <div className="verified-photo-overlay">
-                                            <div className="verified-image-container">
-                                                <img
-                                                    src="/assets/Shanjay%20Photo.jpg"
-                                                    alt="Identity matched"
-                                                    className="verified-image"
-                                                />
-                                                <div className="match-overlay">
-                                                    <span>IDENTITY VERIFIED</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {statusMsg && (
-                                        <div className="scan-status" style={{
-                                            opacity: 1,
-                                            color: step === 'error' ? '#f87171'
-                                                : step === 'verified' ? '#4ade80'
-                                                    : '#f59e0b'
-                                        }}>
-                                            {statusMsg}
-                                        </div>
-                                    )}
-                                </div>
-                            </>
-                        ) : (
-                            /* No camera panel */
-                            <div style={{
-                                width: '100%', height: '100%',
-                                display: 'flex', flexDirection: 'column',
-                                alignItems: 'center', justifyContent: 'center', gap: 16
-                            }}>
-                                <div style={{
-                                    width: 88, height: 88, borderRadius: '50%',
-                                    background: step === 'verified' ? 'rgba(74,222,128,0.1)'
-                                        : step === 'error' ? 'rgba(248,113,113,0.1)'
-                                            : 'rgba(255,255,255,0.05)',
-                                    border: `2px solid ${step === 'verified' ? '#4ade80'
-                                            : step === 'error' ? '#f87171'
-                                                : 'rgba(255,255,255,0.12)'
-                                        }`,
-                                    display: 'flex', alignItems: 'center',
-                                    justifyContent: 'center', fontSize: 38,
-                                    transition: 'all 0.3s'
-                                }}>
-                                    {step === 'verified' ? '✅'
-                                        : step === 'error' ? '❌'
-                                            : step === 'scanning' ? '⏳'
-                                                : '🔐'}
-                                </div>
-                                {statusMsg && (
-                                    <div style={{
-                                        color: step === 'error' ? '#f87171'
-                                            : step === 'verified' ? '#4ade80'
-                                                : '#f59e0b',
-                                        fontSize: 11, fontWeight: 700,
-                                        letterSpacing: 1, textTransform: 'uppercase',
-                                        textAlign: 'center', maxWidth: 200
-                                    }}>{statusMsg}</div>
+                {/* Camera / biometric preview (kept but visually compact inside the same card) */}
+                <div style={{ marginTop: 18 }}>
+                    {cameraActive ? (
+                        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                            <video
+                                ref={videoRef}
+                                autoPlay
+                                playsInline
+                                muted
+                                style={{ width: 120, height: 90, borderRadius: 8, objectFit: 'cover', background: 'black' }}
+                            />
+                            <div style={{ fontSize: 12, color: '#cbd5e1' }}>
+                                {step === 'scanning' ? 'Scanning face…' : faceReady ? 'Camera active' : 'Camera ready'}
+                                {faceReady && !fallback && (
+                                    <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>🔒 Biometric reference: <em>Shanjay Photo.jpg</em></div>
                                 )}
-                                <div style={{ color: '#374151', fontSize: 10, textAlign: 'center' }}>
-                                    {faceReady ? 'Biometric ready — camera access required'
-                                        : fallback ? 'Credentials-only mode' : 'Loading…'}
-                                </div>
                             </div>
-                        )}
-                    </div>
+                        </div>
+                    ) : (
+                        <div style={{ fontSize: 12, color: '#94a3b8', textAlign: 'center' }}>
+                            {faceReady ? 'Biometric ready — camera access required' : fallback ? 'Credentials-only mode' : 'Loading…'}
+                        </div>
+                    )}
                 </div>
 
+                <button type="button" className="text-btn" onClick={onBack} style={{ marginTop: 18 }}>
+                    Back to Home
+                </button>
             </div>
         </div>
     );

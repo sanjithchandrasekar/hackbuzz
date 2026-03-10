@@ -286,11 +286,27 @@ async function handleClassData(req, res) {
             return res.status(400).json({ success: false, error: 'Year and Section are required' });
         }
 
-        const dept = (department || 'CSE').toUpperCase();
-        const yearStr = year.toString().toUpperCase();
+        const dept = (department && department.trim() !== '' ? department.trim() : 'CSE').toUpperCase();
+        const DEPT_MAP = {
+            'IT': 'INFORMATION TECHNOLOGY',
+            'CSE': 'COMPUTER SCIENCE',
+            'ECE': 'ELECTRONICS',
+            'MECH': 'MECHANICAL',
+            'CIVIL': 'CIVIL'
+        };
+        const deptFull = DEPT_MAP[dept] || dept;
+
+        // Robust Year Matching
+        const yearVal = (year || '').toString().trim().toUpperCase();
+        const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
+        const arabicMap = { 'I': '1', 'II': '2', 'III': '3', 'IV': '4' };
+        const yearRoman = romanMap[yearVal] || yearVal;
+        const yearArabic = arabicMap[yearVal] || yearVal;
+
+        // Section Normalization
         const sectionStr = normalizeSection(section);
 
-        console.log(`[CLASS-DATA] Params: year=${yearStr}, dept=${dept}, section=${sectionStr}, courseId=${courseId}`);
+        console.log(`[CLASS-DATA] Query: year=${yearVal}, dept=${dept}, section=${sectionStr}`);
 
         // Ensure active_sessions table exists
         try {
@@ -305,13 +321,9 @@ async function handleClassData(req, res) {
 
         if (courseId) {
             const cid_upper = courseId.toUpperCase().trim();
-            // Pre-seed with the direct ID AND all CS codes mapping to this display name
-            // e.g. "FSD" → ["FSD", "CS302", "CS304"] from NAME_TO_CODES
             const mappedCodes = NAME_TO_CODES[cid_upper] || [];
             let realCourseIds = [...new Set([cid_upper, ...mappedCodes])];
 
-            // Also expand via enrollment: find any additional course_ids students are enrolled
-            // in under this section that map to this display name
             try {
                 const { rows: allEnrolled } = await pool.query(
                     `SELECT DISTINCT 
@@ -320,10 +332,10 @@ async function handleClassData(req, res) {
                      FROM student_enrollment se
                      JOIN students s ON se.student_id = s.student_id
                      LEFT JOIN courses c ON UPPER(c.course_id) = UPPER(se.course_id)
-                     WHERE TRIM(UPPER(s.year)) = $1
-                       AND TRIM(UPPER(s.department)) = $2
+                     WHERE (TRIM(UPPER(s.year)) = $1 OR TRIM(UPPER(s.year)) = $4 OR s.year = $5 OR s.year ILIKE $1 || '%' OR s.year ILIKE $4 || '%')
+                       AND (TRIM(UPPER(s.department)) = $2 OR s.department ILIKE '%' || $2 || '%' OR s.department ILIKE '%' || $6 || '%' OR $6 ILIKE '%' || s.department || '%')
                        AND (TRIM(UPPER(s.section)) = $3 OR s.section ILIKE '%' || $3 || '%')`,
-                    [yearStr, dept, sectionStr]
+                    [yearVal, dept, sectionStr, yearRoman, yearArabic, deptFull]
                 );
 
                 const additionalIds = allEnrolled
@@ -336,19 +348,18 @@ async function handleClassData(req, res) {
                     .map(r => r.cid);
 
                 realCourseIds = [...new Set([...realCourseIds, ...additionalIds])];
-                console.log(`[CLASS-DATA] allEnrolled count=${allEnrolled.length}, Resolved "${courseId}" → [${realCourseIds.join(', ')}]`);
             } catch (e) {
                 console.error('[CLASS-DATA] Course resolution failed:', e.message);
             }
 
-            // STEP 2: Count sessions and attendance using the resolved real course_ids
+            // Indices: $1:yearVal, $2:dept, $3:sectionStr, $4:realCourseIds, $5:yearRoman, $6:yearArabic, $7:deptFull
             query = `
                 WITH active_sess AS (
                     SELECT session_id FROM sessions 
                     WHERE status = 'active'
-                    AND TRIM(UPPER(course_id)) = ANY($5::text[])
+                    AND TRIM(UPPER(course_id)) = ANY($4::text[])
                     AND (TRIM(UPPER(section)) = $3 OR section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || section || '%' OR section IS NULL)
-                    LIMIT 1
+                    ORDER BY created_at DESC LIMIT 1
                 )
                 SELECT 
                     s.student_id AS "rollNo",
@@ -361,21 +372,25 @@ async function handleClassData(req, res) {
                         AND AR.session_id = (SELECT session_id FROM active_sess)
                     ) as "justCheckedIn",
                     CASE WHEN ash.student_id IS NOT NULL 
-                         AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                         AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 20
                          THEN true ELSE false END AS "isOnline",
                     COALESCE(ash.proximity, 'Unknown') AS proximity
                 FROM students s
-                LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
+                LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
                 LEFT JOIN student_enrollment se ON s.student_id = se.student_id 
-                    AND TRIM(UPPER(se.course_id)) = ANY($5::text[])
-                WHERE TRIM(UPPER(s.year)) = $1
-                  AND TRIM(UPPER(s.department)) = $2
-                  AND (TRIM(UPPER(s.section)) = $3 OR s.section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || s.section || '%')
+                    AND TRIM(UPPER(se.course_id)) = ANY($4::text[])
+                WHERE (
+                  (TRIM(UPPER(s.year)) = $1 OR TRIM(UPPER(s.year)) = $5 OR s.year = $6 OR s.year ILIKE $1 || '%' OR s.year ILIKE $5 || '%')
+                  OR EXISTS(SELECT 1 FROM student_enrollment se_fb WHERE se_fb.student_id = s.student_id AND TRIM(UPPER(se_fb.course_id)) = ANY($4::text[]))
+                )
+                AND (TRIM(UPPER(s.department)) = $2 OR s.department ILIKE '%' || $2 || '%' OR s.department ILIKE '%' || $7 || '%' OR $7 ILIKE '%' || s.department || '%')
+                AND (TRIM(UPPER(s.section)) = $3 OR s.section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || s.section || '%')
                 GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
                 ORDER BY s.student_id ASC
             `;
-            params = [yearStr, dept, sectionStr, courseId, realCourseIds];
+            params = [yearVal, dept, sectionStr, realCourseIds, yearRoman, yearArabic, deptFull];
         } else {
+            // Indices: $1:yearVal, $2:dept, $3:sectionStr, $4:yearRoman, $5:yearArabic, $6:deptFull
             query = `
                 SELECT 
                     s.student_id AS "rollNo",
@@ -385,17 +400,18 @@ async function handleClassData(req, res) {
                     0 AS attended,
                     false AS "justCheckedIn",
                     CASE WHEN ash.student_id IS NOT NULL 
-                         AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 5
+                         AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 20
                          THEN true ELSE false END AS "isOnline",
                     COALESCE(ash.proximity, 'Unknown') AS proximity
                 FROM students s
-                LEFT JOIN active_sessions ash ON s.student_id = ash.student_id
-                WHERE TRIM(UPPER(s.year)) = $1
-                  AND TRIM(UPPER(s.department)) = $2
-                  AND TRIM(UPPER(s.section)) = $3
+                LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
+                WHERE (TRIM(UPPER(s.year)) = $1 OR TRIM(UPPER(s.year)) = $4 OR s.year = $5 OR s.year ILIKE $1 || '%' OR s.year ILIKE $4 || '%')
+                  AND (TRIM(UPPER(s.department)) = $2 OR s.department ILIKE '%' || $2 || '%' OR s.department ILIKE '%' || $6 || '%' OR $6 ILIKE '%' || s.department || '%')
+                  AND (TRIM(UPPER(s.section)) = $3 OR s.section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || s.section || '%')
+                GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
                 ORDER BY s.student_id ASC
             `;
-            params = [yearStr, dept, sectionStr];
+            params = [yearVal, dept, sectionStr, yearRoman, yearArabic, deptFull];
         }
 
         const result = await pool.query(query, params);

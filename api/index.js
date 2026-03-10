@@ -1369,47 +1369,45 @@ export default async (req, res) => {
         // ============================================================================
         // FACULTY CLASS DATA - INLINE HANDLER
         // ============================================================================
-        const pathLower = path.toLowerCase();
-        console.log(`[DEBUG] Evaluated path: "${path}" (lower: "${pathLower}")`);
-
         // ============================================================================
         // FACULTY CLASS DATA - INLINE HANDLER
         // ============================================================================
+        const pathLower = path.toLowerCase();
         if (pathLower.includes('/faculty/class-data') && (req.method === 'GET' || req.method === 'HEAD')) {
-            console.log(`[CLASS-DATA] Entering handler for ${req.method}`);
+            console.log(`[CLASS-DATA] Entering handler. Path: ${path}, Params: ${JSON.stringify(params)}`);
             try {
                 const { department, year, section, courseId } = params;
 
                 if (!year || !section) {
+                    console.log(`[CLASS-DATA] Missing required fields: year=${year}, section=${section}`);
                     return sendJSON({ success: false, error: 'Year and Section are required' }, 400);
                 }
 
-                // FIRST: Ensure active_sessions table exists and cleanup stale data
-                try {
-                    await pool.query(`
-                        CREATE TABLE IF NOT EXISTS active_sessions (
-                            student_id VARCHAR(50) PRIMARY KEY,
-                            proximity VARCHAR(50) DEFAULT 'Unknown',
-                            last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                        )
-                    `);
+                // Normalization
+                const dept = (department && department.trim() !== '' ? department.trim() : 'CSE').toUpperCase();
+                const DEPT_MAP = {
+                    'IT': 'INFORMATION TECHNOLOGY',
+                    'CSE': 'COMPUTER SCIENCE',
+                    'ECE': 'ELECTRONICS',
+                    'MECH': 'MECHANICAL',
+                    'CIVIL': 'CIVIL'
+                };
+                const deptFull = DEPT_MAP[dept] || dept;
 
-                    // Cleanup: Remove anything older than 20 seconds
-                    await pool.query(
-                        `DELETE FROM active_sessions 
-                         WHERE EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - last_heartbeat)) > 20`
-                    );
-                } catch (tableErr) {
-                    console.log('[TABLE] Warning during cleanup:', tableErr.message);
-                }
+                // Robust Year Matching (Handle both Roman and Arabic)
+                const yearVal = (year || '').toString().trim().toUpperCase();
+                const romanMap = { '1': 'I', '2': 'II', '3': 'III', '4': 'IV' };
+                const arabicMap = { 'I': '1', 'II': '2', 'III': '3', 'IV': '4' };
+                const yearRoman = romanMap[yearVal] || yearVal;
+                const yearArabic = arabicMap[yearVal] || yearVal;
 
-                const dept = (department || 'CSE').toUpperCase();
-                const yearStr = year.toString().toUpperCase();
-                const sectionStr = section.toUpperCase().length > 1
-                    ? (section.match(/[A-Z]$/) || [])[0] || section.toUpperCase()
-                    : section.toUpperCase();
+                // Section Normalization
+                const sectionRaw = (section || '').toString().trim().toUpperCase();
+                const sectionChar = sectionRaw.length > 1
+                    ? (sectionRaw.match(/[A-Z]$/) || [])[0] || sectionRaw
+                    : sectionRaw;
 
-                console.log(`[CLASS-DATA] Starting for: ${courseId} | Section: ${sectionStr}`);
+                console.log(`[CLASS-DATA-DEBUG] Params: ${dept}, Year: ${yearVal}, Section: ${sectionChar}`);
 
                 let realCourseIds = [];
                 if (courseId) {
@@ -1417,18 +1415,18 @@ export default async (req, res) => {
                     const mapped = NAME_TO_CODES[cidUpper] || [];
                     realCourseIds = [...new Set([cidUpper, ...mapped])];
                 }
-                console.log(`[CLASS-DATA] Resolved IDs:`, realCourseIds);
 
                 let rows = [];
                 if (courseId) {
-                    console.log(`[CLASS-DATA] Querying data for IDs:`, realCourseIds);
-                    // Count sessions and attendance using resolved course IDs
+                    // Filter for specific course
+                    // Fallback logic: Include student if their Year matches OR if they are actually enrolled in this course for this section/dept
+                    // Indices: $1:dept, $2:sectionChar, $3:realCourseIds, $4:yearRoman, $5:yearArabic, $6:yearVal, $7:deptFull
                     const query = `
                         WITH active_sess AS (
                             SELECT session_id FROM sessions 
                             WHERE status = 'active'
-                            AND TRIM(UPPER(course_id)) = ANY($4)
-                            AND (TRIM(UPPER(section)) = TRIM(UPPER($3)) OR section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || section || '%' OR section IS NULL)
+                            AND TRIM(UPPER(course_id)) = ANY($3)
+                            AND (TRIM(UPPER(section)) = $2 OR section ILIKE '%' || $2 || '%' OR $2 ILIKE '%' || section || '%' OR section IS NULL)
                             ORDER BY created_at DESC LIMIT 1
                         )
                         SELECT
@@ -1448,63 +1446,55 @@ export default async (req, res) => {
                         FROM students s
                         LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
                         LEFT JOIN student_enrollment se ON s.student_id = se.student_id 
-                            AND TRIM(UPPER(se.course_id)) = ANY($4)
-                        WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
-                          AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
-                          AND (TRIM(UPPER(s.section)) = TRIM(UPPER($3)) OR s.section ILIKE '%' || $3 || '%' OR $3 ILIKE '%' || s.section || '%')
+                            AND TRIM(UPPER(se.course_id)) = ANY($3)
+                        WHERE (
+                          (TRIM(UPPER(s.year)) = $4 OR TRIM(UPPER(s.year)) = $5 OR s.year = $6 OR s.year ILIKE $4 || '%' OR s.year ILIKE $5 || '%')
+                          OR EXISTS(SELECT 1 FROM student_enrollment se_fb WHERE se_fb.student_id = s.student_id AND TRIM(UPPER(se_fb.course_id)) = ANY($3))
+                        )
+                        AND (TRIM(UPPER(s.department)) = $1 OR s.department ILIKE '%' || $1 || '%' OR s.department ILIKE '%' || $7 || '%' OR $7 ILIKE '%' || s.department || '%')
+                        AND (TRIM(UPPER(s.section)) = $2 OR s.section ILIKE '%' || $2 || '%' OR $2 ILIKE '%' || s.section || '%')
                         GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
                         ORDER BY s.student_id ASC`;
 
-                    const resQuery = await pool.query(query, [yearStr, dept, sectionStr, realCourseIds]);
+                    const resQuery = await pool.query(query, [dept, sectionChar, realCourseIds, yearRoman, yearArabic, yearVal, deptFull]);
                     rows = resQuery.rows || [];
-                    console.log(`[CLASS-DATA] Query finished, returned ${rows.length} students`);
                 } else {
-                    // No courseId - return all courses for the student
-                    // Ensure active_sessions table exists  
-                    try {
-                        await pool.query(`CREATE TABLE IF NOT EXISTS active_sessions (
-                                student_id VARCHAR(50) PRIMARY KEY,
-                                proximity VARCHAR(50) DEFAULT 'Unknown',
-                                last_heartbeat TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                            )`);
-                    } catch (createErr) {
-                        console.log('[FALLBACK] Warning: Could not ensure active_sessions table');
-                    }
+                    // No courseId - return overview
+                    // Indices: $1:dept, $2:sectionChar, $3:yearRoman, $4:yearArabic, $5:yearVal, $6:deptFull
+                    const query = `
+                        SELECT 
+                            s.student_id AS "rollNo",
+                            CONCAT(s.first_name, ' ', s.last_name) AS name,
+                            COUNT(DISTINCT se.course_id) AS courseCount,
+                            COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage,
+                            CASE WHEN ash.student_id IS NOT NULL 
+                                 AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 20
+                                 THEN true ELSE false END AS "isOnline",
+                            COALESCE(ash.proximity, 'Unknown') AS proximity,
+                            false AS "justCheckedIn"
+                        FROM students s
+                        LEFT JOIN student_enrollment se ON s.student_id = se.student_id
+                        LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
+                        WHERE (TRIM(UPPER(s.year)) = $3 OR TRIM(UPPER(s.year)) = $4 OR s.year = $5 OR s.year ILIKE $3 || '%' OR s.year ILIKE $4 || '%')
+                          AND (TRIM(UPPER(s.department)) = $1 OR s.department ILIKE '%' || $1 || '%' OR s.department ILIKE '%' || $6 || '%' OR $6 ILIKE '%' || s.department || '%')
+                          AND (TRIM(UPPER(s.section)) = $2 OR s.section ILIKE '%' || $2 || '%' OR $2 ILIKE '%' || s.section || '%')
+                        GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
+                        ORDER BY s.student_id ASC`;
 
-                    // ALWAYS use active_sessions JOIN
-                    const { rows: r } = await pool.query(`
-                            SELECT 
-                                s.student_id AS "rollNo",
-                                CONCAT(s.first_name, ' ', s.last_name) AS name,
-                                COUNT(DISTINCT se.course_id) AS courseCount,
-                                COALESCE(AVG(se.attendance_percentage), 0) AS avgPercentage,
-                                CASE WHEN ash.student_id IS NOT NULL 
-                                     AND EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - ash.last_heartbeat)) <= 15
-                                     THEN true ELSE false END AS "isOnline",
-                                COALESCE(ash.proximity, 'Unknown') AS proximity,
-                                false AS "justCheckedIn"
-                            FROM students s
-                            LEFT JOIN student_enrollment se ON s.student_id = se.student_id
-                            LEFT JOIN active_sessions ash ON UPPER(s.student_id) = UPPER(ash.student_id)
-                            WHERE TRIM(UPPER(s.year)) = TRIM(UPPER($1))
-                              AND TRIM(UPPER(s.department)) = TRIM(UPPER($2))
-                              AND TRIM(UPPER(s.section)) = TRIM(UPPER($3))
-                            GROUP BY s.student_id, s.first_name, s.last_name, ash.student_id, ash.proximity, ash.last_heartbeat
-                            ORDER BY s.student_id ASC`,
-                        [yearStr, dept, sectionStr]
-                    );
-                    rows = r;
+                    const resQuery = await pool.query(query, [dept, sectionChar, yearRoman, yearArabic, yearVal, deptFull]);
+                    rows = resQuery.rows || [];
                 }
+
+                console.log(`[CLASS-DATA] Found ${rows.length} students for ${dept} ${yearVal} ${sectionChar}`);
 
                 return sendJSON({
                     success: true,
-                    version: 'V3-' + Date.now(),
+                    version: 'V4-' + Date.now(),
                     students: rows,
-                    debug: courseId ? {
-                        resolvedCourseIds: realCourseIds,
-                        studentCount: rows.length,
-                        params: { yearStr, dept, sectionStr, courseId }
-                    } : null
+                    debug: {
+                        params: { dept, yearVal, sectionChar, courseId },
+                        matchingYears: [yearVal, yearRoman, yearArabic]
+                    }
                 });
             } catch (e) {
                 console.error('[FACULTY CLASS DATA] Error:', e.message);
