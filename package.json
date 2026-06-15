@@ -3,11 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "pg": "^8.18.0",
     "jsonwebtoken": "^8.5.1",
+    "pg": "^8.18.0",
     "qrcode.react": "^4.2.0"
   },
   "scripts": {
+    "dev": "concurrently \"cd backend && npm start\" \"cd web-dashboard && npm start\"",
     "build": "cd web-dashboard && npm install --legacy-peer-deps && CI=false DISABLE_ESLINT_PLUGIN=true GENERATE_SOURCEMAP=false npm run build"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.3"
   }
 }
